@@ -1,0 +1,14 @@
+{
+  "id": "expr-wiggle-posterized",
+  "kind": "expression",
+  "name": "Stepped Industrial Wiggle",
+  "description": "Posterized random jitter with deterministic layer seed — clean stochastic/industrial rhythm.",
+  "tags": ["wiggle", "posterize", "stochastic", "hud", "industrial"],
+  "params": {
+    "fps": { "default": 12, "description": "Step update rate (Hz)" },
+    "freq": { "default": 4, "description": "Wiggle frequency (Hz)" },
+    "amp": { "default": 18, "description": "Wiggle amplitude" },
+    "seed": { "default": 1, "description": "Deterministic random seed offset" }
+  },
+  "code": "posterizeTime({{fps}});\nseedRandom(index + {{seed}}, false);\nwiggle({{freq}}, {{amp}});"
+}

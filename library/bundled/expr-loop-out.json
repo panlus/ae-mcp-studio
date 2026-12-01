@@ -1,0 +1,12 @@
+{
+  "id": "expr-loop-out",
+  "kind": "expression",
+  "name": "Parameterized Loop Out",
+  "description": "Repeats keyframed motion after the final keyframe using cycle, pingpong, offset, or continue.",
+  "tags": ["loop", "cycle", "pingpong", "keyframes"],
+  "params": {
+    "type": { "default": "cycle", "description": "cycle | pingpong | offset | continue" },
+    "numKeyframes": { "default": 0, "description": "Number of trailing keyframes to loop (0 = all)" }
+  },
+  "code": "loopOut(\"{{type}}\", {{numKeyframes}});"
+}

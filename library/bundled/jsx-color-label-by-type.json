@@ -1,0 +1,11 @@
+{
+  "id": "jsx-color-label-by-type",
+  "kind": "jsx",
+  "name": "Semantic Color Label Active Comp",
+  "description": "Assigns consistent AE label colors to layers in the target comp by role (Camera/Light/Text/Shape/Null/Adjustment/Precomp).",
+  "tags": ["label", "color", "organize", "comp"],
+  "params": {
+    "compName": { "default": "", "description": "Optional comp name (empty = active comp)" }
+  },
+  "code": "var c = (\"{{compName}}\".length > 0) ? findComp(\"{{compName}}\") : findComp(null);\nvar updated = 0;\nvar i, lyr;\nfor (i = 1; i <= c.numLayers; i++) {\n  lyr = c.layer(i);\n  if (lyr instanceof CameraLayer) { lyr.label = 11; updated++; }\n  else if (lyr instanceof LightLayer) { lyr.label = 6; updated++; }\n  else if (lyr instanceof TextLayer) { lyr.label = 1; updated++; }\n  else if (lyr instanceof ShapeLayer) { lyr.label = 8; updated++; }\n  else if (lyr.nullLayer) { lyr.label = 12; updated++; }\n  else if (lyr.adjustmentLayer) { lyr.label = 5; updated++; }\n  else if (lyr.source && (lyr.source instanceof CompItem)) { lyr.label = 14; updated++; }\n}\nreturn { comp: c.name, updatedLayers: updated };"
+}

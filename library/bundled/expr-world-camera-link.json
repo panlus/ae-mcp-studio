@@ -1,0 +1,13 @@
+{
+  "id": "expr-world-camera-link",
+  "kind": "expression",
+  "name": "Cross-Comp World Camera Position",
+  "description": "Reads true world-space position of a master camera (even under Null rigs) accounting for precomp startTime.",
+  "tags": ["camera", "3d", "hybrid", "precomp", "world"],
+  "params": {
+    "masterComp": { "default": "Main Comp", "description": "Master comp name" },
+    "masterCamera": { "default": "Camera 1", "description": "Master camera name" },
+    "precompLayer": { "default": "PRE_3D_Hero", "description": "Precomp layer name in masterComp" }
+  },
+  "code": "var m = comp(\"{{masterComp}}\");\nvar c = m.layer(\"{{masterCamera}}\");\nvar t = time + m.layer(\"{{precompLayer}}\").startTime;\nc.toWorld([0, 0, 0], t);"
+}

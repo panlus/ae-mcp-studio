@@ -1,0 +1,14 @@
+{
+  "id": "expr-counter-format",
+  "kind": "expression",
+  "name": "Formatted Numeric Counter",
+  "description": "Drives Text Source Text from a Slider Control with prefix, suffix, decimals, and comma grouping.",
+  "tags": ["text", "counter", "hud", "numbers", "infographic"],
+  "params": {
+    "sliderEffect": { "default": "Slider Control", "description": "Slider effect name on this layer" },
+    "decimals": { "default": 1, "description": "Decimal places" },
+    "prefix": { "default": "", "description": "Leading string" },
+    "suffix": { "default": "%", "description": "Trailing unit string" }
+  },
+  "code": "var val = effect(\"{{sliderEffect}}\")(\"Slider\").value;\nvar neg = val < 0 ? \"-\" : \"\";\nvar parts = Math.abs(val).toFixed({{decimals}}).split(\".\");\nparts[0] = parts[0].replace(/\\B(?=(\\d{3})+(?!\\d))/g, \",\");\n\"{{prefix}}\" + neg + parts.join(\".\") + \"{{suffix}}\";"
+}

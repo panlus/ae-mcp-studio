@@ -1,0 +1,74 @@
+import { z } from "zod";
+import { wrapHandler } from "./util.mjs";
+
+const ref = z.union([z.string(), z.number()]);
+const bezierSchema = z.union([
+  z.enum(["linear", "ease", "easeIn", "easeOut", "easeInOut", "expoOut", "quintOut", "cubicInOut", "snappy"]),
+  z.array(z.number()).length(4)
+]);
+
+export function registerKeyframeTool(server, bridge) {
+  server.registerTool(
+    "ae_keyframe",
+    {
+      description:
+        "Author clean, editable keyframes with Flow-style Cubic-Bezier ([x1,y1,x2,y2] or preset) -> AE speed/influence conversion. Actions: get, set, ease, edit, tangent, copy, offset, reverse, scale_timing, clear.",
+      inputSchema: {
+        action: z.enum(["get", "set", "ease", "edit", "tangent", "copy", "offset", "reverse", "scale_timing", "clear"]),
+        comp: ref.optional(),
+        layer: ref,
+        property: z.union([z.string(), z.array(ref)]),
+        keys: z
+          .array(
+            z.object({
+              t: z.number(),
+              v: z.unknown(),
+              bezier: bezierSchema.optional()
+            })
+          )
+          .optional(),
+        clearExisting: z.boolean().optional(),
+        bezier: bezierSchema.optional().describe("Cubic-Bezier [x1,y1,x2,y2] or preset name (preferred over dense keyframes)."),
+        preset: z.string().optional(),
+        interpolation: z.enum(["linear", "bezier", "hold"]).optional(),
+        ease: z.unknown().optional(),
+        inEase: z.unknown().optional(),
+        outEase: z.unknown().optional(),
+        keyIndices: z.array(z.number().int().positive()).optional(),
+        mode: z.enum(["add", "remove", "set_value", "set_label"]).optional(),
+        time: z.number().optional(),
+        keyIndex: z.number().int().positive().optional(),
+        value: z.unknown().optional(),
+        label: z.number().int().min(0).max(16).optional(),
+        spatialAutoBezier: z.boolean().optional(),
+        spatialContinuous: z.boolean().optional(),
+        temporalAutoBezier: z.boolean().optional(),
+        temporalContinuous: z.boolean().optional(),
+        inSpatialTangent: z.array(z.number()).optional(),
+        outSpatialTangent: z.array(z.number()).optional(),
+        toComp: ref.optional(),
+        toLayer: ref.optional(),
+        toProperty: z.union([z.string(), z.array(ref)]).optional(),
+        offset: z.number().optional(),
+        delta: z.number().optional(),
+        factor: z.number().positive().optional(),
+        pivotTime: z.number().optional()
+      }
+    },
+    wrapHandler(async (args) => {
+      const opMap = {
+        get: "keyframe_get",
+        set: "keyframe_set",
+        ease: "keyframe_ease",
+        edit: "keyframe_edit",
+        tangent: "keyframe_tangent",
+        copy: "keyframe_copy",
+        offset: "keyframe_offset",
+        reverse: "keyframe_reverse",
+        scale_timing: "keyframe_scale_timing",
+        clear: "keyframe_clear"
+      };
+      return await bridge.callOp(opMap[args.action], args);
+    })
+  );
+}

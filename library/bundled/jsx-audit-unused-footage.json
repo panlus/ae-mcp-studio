@@ -1,0 +1,9 @@
+{
+  "id": "jsx-audit-unused-footage",
+  "kind": "jsx",
+  "name": "Audit Unused Footage Items",
+  "description": "Non-destructive ES3 audit listing project footage items with zero composition references.",
+  "tags": ["audit", "footage", "cleanup", "project"],
+  "params": {},
+  "code": "var unused = [];\nvar i, it;\nfor (i = 1; i <= project.numItems; i++) {\n  it = project.item(i);\n  if ((it instanceof FootageItem) && it.usedIn.length === 0) {\n    unused.push({ id: it.id, name: it.name });\n  }\n}\nreturn { unusedCount: unused.length, items: unused };"
+}

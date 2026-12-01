@@ -1,0 +1,13 @@
+{
+  "id": "expr-delayed-follow",
+  "kind": "expression",
+  "name": "Frame-Delayed Follow",
+  "description": "Follows another layer's property delayed by a fixed frame count.",
+  "tags": ["follow", "delay", "trail", "stagger"],
+  "params": {
+    "targetLayer": { "default": "Master", "description": "Leader layer name" },
+    "propAccess": { "default": "transform.position", "description": "Property accessor on target layer" },
+    "delayFrames": { "default": 4, "description": "Delay in frames" }
+  },
+  "code": "var delay = {{delayFrames}} * thisComp.frameDuration;\nthisComp.layer(\"{{targetLayer}}\").{{propAccess}}.valueAtTime(time - delay);"
+}

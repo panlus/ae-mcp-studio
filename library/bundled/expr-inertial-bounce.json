@@ -1,0 +1,13 @@
+{
+  "id": "expr-inertial-bounce",
+  "kind": "expression",
+  "name": "Inertial Overshoot Bounce",
+  "description": "Damped harmonic overshoot on keyframed Motion properties (1D/2D/3D) without baking keyframes.",
+  "tags": ["bounce", "overshoot", "physics", "motion", "elastic"],
+  "params": {
+    "amp": { "default": 0.06, "description": "Bounce amplitude factor" },
+    "freq": { "default": 3.0, "description": "Oscillation frequency in Hz" },
+    "decay": { "default": 5.5, "description": "Exponential damping rate" }
+  },
+  "code": "var amp = {{amp}};\nvar freq = {{freq}};\nvar decay = {{decay}};\nvar n = 0;\nif (numKeys > 0) {\n  n = nearestKey(time).index;\n  if (key(n).time > time) { n--; }\n}\nif (n == 0) {\n  value;\n} else {\n  var t = time - key(n).time;\n  if (t <= 0) { value; } else {\n    var v = velocityAtTime(key(n).time - thisComp.frameDuration / 10);\n    value + v * amp * Math.sin(freq * t * 2 * Math.PI) / Math.exp(decay * t);\n  }\n}"
+}

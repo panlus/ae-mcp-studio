@@ -1,0 +1,1135 @@
+/* AE MCP Studio - layer_prop.jsx (Strict ES3: Layers, Track Matte, Properties, Cubic-Bezier Keyframes, Expressions) */
+
+AEMCP_STUDIO.BEZIER_PRESETS = {
+    "linear": [0, 0, 1, 1],
+    "ease": [0.25, 0.1, 0.25, 1],
+    "easeIn": [0.42, 0, 1, 1],
+    "easeOut": [0, 0, 0.58, 1],
+    "easeInOut": [0.33, 0, 0.67, 1],
+    "expoOut": [0.16, 1, 0.3, 1],
+    "quintOut": [0.22, 1, 0.36, 1],
+    "cubicInOut": [0.65, 0, 0.35, 1],
+    "snappy": [0.2, 0.8, 0.2, 1]
+};
+
+AEMCP_STUDIO.clamp = function (v, mn, mx) {
+    if (v < mn) return mn;
+    if (v > mx) return mx;
+    return v;
+};
+
+AEMCP_STUDIO.interpName = function (itp) {
+    if (itp === KeyframeInterpolationType.LINEAR) return "linear";
+    if (itp === KeyframeInterpolationType.BEZIER) return "bezier";
+    if (itp === KeyframeInterpolationType.HOLD) return "hold";
+    return String(itp);
+};
+
+AEMCP_STUDIO.parseInterp = function (name) {
+    var s = String(name || "bezier").toLowerCase();
+    if (s === "linear") return KeyframeInterpolationType.LINEAR;
+    if (s === "hold") return KeyframeInterpolationType.HOLD;
+    return KeyframeInterpolationType.BEZIER;
+};
+
+AEMCP_STUDIO.easeDimsForProp = function (prop) {
+    var pvt = prop.propertyValueType;
+    if (pvt === PropertyValueType.TwoD) return 2;
+    if (pvt === PropertyValueType.ThreeD) return 3;
+    if (pvt === PropertyValueType.COLOR) return 4;
+    return 1;
+};
+
+AEMCP_STUDIO.isSpatialProp = function (prop) {
+    var pvt = prop.propertyValueType;
+    return (pvt === PropertyValueType.TwoD_SPATIAL || pvt === PropertyValueType.ThreeD_SPATIAL);
+};
+
+AEMCP_STUDIO.bezierToEaseArrays = function (prop, v0, v1, dt, bezierSpec) {
+    var curve = bezierSpec;
+    if (typeof curve === "string") {
+        curve = AEMCP_STUDIO.BEZIER_PRESETS[curve];
+        if (!curve) throw new Error("Unknown bezier preset: " + bezierSpec);
+    }
+    if (!AEMCP_STUDIO.isArray(curve) || curve.length !== 4) {
+        throw new Error("Bezier must be a preset name or [x1, y1, x2, y2]");
+    }
+    var x1 = AEMCP_STUDIO.clamp(Number(curve[0]), 0, 1);
+    var y1 = Number(curve[1]);
+    var x2 = AEMCP_STUDIO.clamp(Number(curve[2]), 0, 1);
+    var y2 = Number(curve[3]);
+
+    var outInf = AEMCP_STUDIO.clamp(x1 * 100, 0.1, 100);
+    var inInf = AEMCP_STUDIO.clamp((1 - x2) * 100, 0.1, 100);
+    var slopeOut = (x1 > 0.001) ? (y1 / x1) : 0;
+    var slopeIn = ((1 - x2) > 0.001) ? ((1 - y2) / (1 - x2)) : 0;
+
+    var dims = AEMCP_STUDIO.easeDimsForProp(prop);
+    var isSpatial = AEMCP_STUDIO.isSpatialProp(prop);
+    var outArr = [];
+    var inArr = [];
+    var i;
+
+    if (dims === 1 && !AEMCP_STUDIO.isArray(v0)) {
+        var avg = (Number(v1) - Number(v0)) / dt;
+        outArr.push(new KeyframeEase(avg * slopeOut, outInf));
+        inArr.push(new KeyframeEase(avg * slopeIn, inInf));
+        return { outArr: outArr, inArr: inArr };
+    }
+
+    if (isSpatial || dims === 1) {
+        var a0 = AEMCP_STUDIO.isArray(v0) ? v0 : [Number(v0) || 0];
+        var a1 = AEMCP_STUDIO.isArray(v1) ? v1 : [Number(v1) || 0];
+        var len = Math.max(a0.length, a1.length);
+        var sumSq = 0;
+        var diff;
+        for (i = 0; i < len; i++) {
+            diff = (Number(a1[i]) || 0) - (Number(a0[i]) || 0);
+            sumSq += diff * diff;
+        }
+        var avgSp = Math.sqrt(sumSq) / dt;
+        outArr.push(new KeyframeEase(avgSp * slopeOut, outInf));
+        inArr.push(new KeyframeEase(avgSp * slopeIn, inInf));
+        return { outArr: outArr, inArr: inArr };
+    }
+
+    var arr0 = AEMCP_STUDIO.isArray(v0) ? v0 : [Number(v0) || 0];
+    var arr1 = AEMCP_STUDIO.isArray(v1) ? v1 : [Number(v1) || 0];
+    for (i = 0; i < dims; i++) {
+        var chAvg = ((Number(arr1[i]) || 0) - (Number(arr0[i]) || 0)) / dt;
+        outArr.push(new KeyframeEase(chAvg * slopeOut, outInf));
+        inArr.push(new KeyframeEase(chAvg * slopeIn, inInf));
+    }
+    return { outArr: outArr, inArr: inArr };
+};
+
+AEMCP_STUDIO.normalizeEaseList = function (prop, rawEase) {
+    var dims = AEMCP_STUDIO.easeDimsForProp(prop);
+    var out = [];
+    var i, item, spd, inf;
+    if (AEMCP_STUDIO.isArray(rawEase) && rawEase.length > 0 && typeof rawEase[0] === "number") {
+        spd = Number(rawEase[0]) || 0;
+        inf = AEMCP_STUDIO.clamp(Number(rawEase[1] !== undefined ? rawEase[1] : 33.33), 0.1, 100);
+        for (i = 0; i < dims; i++) out.push(new KeyframeEase(spd, inf));
+        return out;
+    }
+    if (AEMCP_STUDIO.isArray(rawEase) && rawEase.length > 0 && typeof rawEase[0] === "object") {
+        for (i = 0; i < dims; i++) {
+            item = rawEase[i < rawEase.length ? i : rawEase.length - 1];
+            spd = Number(item.speed || 0);
+            inf = AEMCP_STUDIO.clamp(Number(item.influence !== undefined ? item.influence : 33.33), 0.1, 100);
+            out.push(new KeyframeEase(spd, inf));
+        }
+        return out;
+    }
+    spd = Number(rawEase) || 0;
+    for (i = 0; i < dims; i++) out.push(new KeyframeEase(spd, 33.33));
+    return out;
+};
+
+AEMCP_STUDIO.parseBlendMode = function (name) {
+    if (typeof name === "number") return name;
+    var s = String(name).toUpperCase().replace(/[\s-]+/g, "_");
+    if (BlendingMode[s] !== undefined) return BlendingMode[s];
+    throw new Error("Unknown BlendingMode: " + name);
+};
+
+AEMCP_STUDIO.parseTrackMatte = function (name) {
+    var s = String(name || "none").toLowerCase();
+    if (s === "none" || s === "no_track_matte") return TrackMatteType.NO_TRACK_MATTE;
+    if (s === "alpha") return TrackMatteType.ALPHA;
+    if (s === "alpha_inverted") return TrackMatteType.ALPHA_INVERTED;
+    if (s === "luma") return TrackMatteType.LUMA;
+    if (s === "luma_inverted") return TrackMatteType.LUMA_INVERTED;
+    throw new Error("Unknown trackMatte mode: " + name);
+};
+
+AEMCP_STUDIO.findItemByRef = function (ref) {
+    var i, it;
+    var id = AEMCP_STUDIO.parseRefId(ref);
+    if (id !== null) {
+        if (typeof app.project.itemByID === "function") {
+            it = app.project.itemByID(id);
+            if (it) return it;
+        }
+        for (i = 1; i <= app.project.numItems; i++) {
+            it = app.project.item(i);
+            if (it.id === id) return it;
+        }
+        throw new Error("Project item not found with id: " + id);
+    }
+    var nameStr = String(ref);
+    for (i = 1; i <= app.project.numItems; i++) {
+        it = app.project.item(i);
+        if (it.name === nameStr) return it;
+    }
+    throw new Error("Project item not found: " + nameStr);
+};
+
+AEMCP_STUDIO.shiftScalarOrKeyedProp = function (prop, delta) {
+    var k;
+    if (!prop) return;
+    if (prop.numKeys > 0) {
+        for (k = 1; k <= prop.numKeys; k++) {
+            prop.setValueAtKey(k, Number(prop.keyValue(k)) + delta);
+        }
+    } else {
+        prop.setValue(Number(prop.value) + delta);
+    }
+};
+
+AEMCP_STUDIO.centerLayerAnchor = function (lyr, atTime) {
+    var t = (atTime !== undefined && atTime !== null) ? Number(atTime) : lyr.containingComp.time;
+    if (typeof lyr.sourceRectAtTime !== "function") {
+        throw new Error("Layer '" + lyr.name + "' does not support sourceRectAtTime");
+    }
+    var rect = lyr.sourceRectAtTime(t, false);
+    var tr = lyr.property("ADBE Transform Group");
+    var anchorProp = tr.property("ADBE Anchor Point");
+    var posProp = tr.property("ADBE Position");
+    var scaleProp = tr.property("ADBE Scale");
+
+    if (anchorProp.numKeys > 0) {
+        throw new Error("Cannot center anchor while Anchor Point has keyframes");
+    }
+
+    var curA = anchorProp.value;
+    var curS = scaleProp.value;
+
+    var targetAx = rect.left + rect.width * 0.5;
+    var targetAy = rect.top + rect.height * 0.5;
+    var dx = targetAx - curA[0];
+    var dy = targetAy - curA[1];
+
+    var sx = (curS[0] || 100) / 100;
+    var sy = (curS[1] || 100) / 100;
+    var sdx = dx * sx;
+    var sdy = dy * sy;
+
+    var rotDeg = 0;
+    try {
+        var rotProp = tr.property("ADBE Rotate Z");
+        if (rotProp) rotDeg = Number(rotProp.value) || 0;
+    } catch (eRot) {}
+    var rad = rotDeg * Math.PI / 180;
+    var cosR = Math.cos(rad);
+    var sinR = Math.sin(rad);
+    var rdx = sdx * cosR - sdy * sinR;
+    var rdy = sdx * sinR + sdy * cosR;
+
+    if (curA.length >= 3) {
+        anchorProp.setValue([targetAx, targetAy, curA[2]]);
+    } else {
+        anchorProp.setValue([targetAx, targetAy]);
+    }
+
+    var k, kv;
+    if (posProp.dimensionsSeparated) {
+        AEMCP_STUDIO.shiftScalarOrKeyedProp(tr.property("ADBE Position_0"), rdx);
+        AEMCP_STUDIO.shiftScalarOrKeyedProp(tr.property("ADBE Position_1"), rdy);
+    } else if (posProp.numKeys > 0) {
+        for (k = 1; k <= posProp.numKeys; k++) {
+            kv = posProp.keyValue(k);
+            if (kv.length >= 3) {
+                posProp.setValueAtKey(k, [kv[0] + rdx, kv[1] + rdy, kv[2]]);
+            } else {
+                posProp.setValueAtKey(k, [kv[0] + rdx, kv[1] + rdy]);
+            }
+        }
+    } else {
+        var curP = posProp.value;
+        if (curP.length >= 3) {
+            posProp.setValue([curP[0] + rdx, curP[1] + rdy, curP[2]]);
+        } else {
+            posProp.setValue([curP[0] + rdx, curP[1] + rdy]);
+        }
+    }
+
+    return {
+        layerId: lyr.id,
+        name: lyr.name,
+        anchor: AEMCP_STUDIO.safeValue(anchorProp.value),
+        position: AEMCP_STUDIO.safeValue(posProp.value),
+        shiftedPositionKeys: posProp.numKeys,
+        sourceRect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
+    };
+};
+
+/* ---------------- Layer Operations ---------------- */
+
+AEMCP_STUDIO.registerOp("layer_create", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var kind = String((args && args.type) ? args.type : "solid").toLowerCase();
+    var lyr = null;
+    var name = args.name ? String(args.name) : undefined;
+
+    if (kind === "solid") {
+        var col = args.color || [0.1, 0.1, 0.1];
+        var w = args.width ? Number(args.width) : comp.width;
+        var h = args.height ? Number(args.height) : comp.height;
+        var dur = args.duration ? Number(args.duration) : comp.duration;
+        lyr = comp.layers.addSolid(col, name || "Solid", w, h, comp.pixelAspect, dur);
+    } else if (kind === "null") {
+        lyr = comp.layers.addNull(args.duration ? Number(args.duration) : comp.duration);
+        if (name) lyr.name = name;
+    } else if (kind === "adjustment") {
+        lyr = comp.layers.addSolid([1, 1, 1], name || "Adjustment Layer", comp.width, comp.height, comp.pixelAspect, args.duration ? Number(args.duration) : comp.duration);
+        lyr.adjustmentLayer = true;
+    } else if (kind === "text") {
+        var txt = (args.text !== undefined) ? String(args.text) : "Text";
+        lyr = comp.layers.addText(txt);
+        if (name) lyr.name = name;
+        if (args.fontSize || args.font || args.fillColor || args.justification) {
+            var tdProp = lyr.property("ADBE Text Properties").property("ADBE Text Document");
+            var td = tdProp.value;
+            if (args.fontSize) td.fontSize = Number(args.fontSize);
+            if (args.font) td.font = String(args.font);
+            if (args.fillColor) td.fillColor = args.fillColor;
+            if (args.justification === "center") td.justification = ParagraphJustification.CENTER_JUSTIFY;
+            else if (args.justification === "right") td.justification = ParagraphJustification.RIGHT_JUSTIFY;
+            else if (args.justification === "left") td.justification = ParagraphJustification.LEFT_JUSTIFY;
+            tdProp.setValue(td);
+        }
+    } else if (kind === "shape") {
+        lyr = comp.layers.addShape();
+        if (name) lyr.name = name;
+        if (args.shapeKind === "rect" || args.shapeKind === "ellipse") {
+            var grp = lyr.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group");
+            grp.name = args.shapeKind === "rect" ? "Rectangle" : "Ellipse";
+            var vecs = grp.property("ADBE Vectors Group");
+            var prim = vecs.addProperty(args.shapeKind === "rect" ? "ADBE Vector Shape - Rect" : "ADBE Vector Shape - Ellipse");
+            if (args.size) {
+                prim.property(args.shapeKind === "rect" ? "ADBE Vector Rect Size" : "ADBE Vector Ellipse Size").setValue(args.size);
+            }
+            if (args.fillColor) {
+                var f = vecs.addProperty("ADBE Vector Graphic - Fill");
+                f.property("ADBE Vector Fill Color").setValue(args.fillColor);
+            }
+            if (args.strokeColor) {
+                var st = vecs.addProperty("ADBE Vector Graphic - Stroke");
+                st.property("ADBE Vector Stroke Color").setValue(args.strokeColor);
+                if (args.strokeWidth !== undefined) st.property("ADBE Vector Stroke Width").setValue(Number(args.strokeWidth));
+            }
+        }
+    } else if (kind === "av") {
+        if (!args.item) throw new Error("layer_create type='av' requires 'item' reference");
+        var srcItem = AEMCP_STUDIO.findItemByRef(args.item);
+        if (!AEMCP_STUDIO.isAVItem(srcItem)) {
+            throw new Error("Item '" + srcItem.name + "' is not a FootageItem or CompItem");
+        }
+        lyr = comp.layers.add(srcItem);
+        if (name) lyr.name = name;
+    } else if (kind === "camera") {
+        var cp = args.centerPoint || [comp.width * 0.5, comp.height * 0.5];
+        lyr = comp.layers.addCamera(name || "Camera 1", cp);
+        if (args.zoom !== undefined) {
+            lyr.property("ADBE Camera Options Group").property("ADBE Camera Zoom").setValue(Number(args.zoom));
+        }
+    } else if (kind === "light") {
+        var lcp = args.centerPoint || [comp.width * 0.5, comp.height * 0.5];
+        lyr = comp.layers.addLight(name || "Light 1", lcp);
+        if (args.lightType) {
+            var lt = String(args.lightType).toLowerCase();
+            if (lt === "spot") lyr.lightType = LightType.SPOT;
+            else if (lt === "parallel") lyr.lightType = LightType.PARALLEL;
+            else if (lt === "ambient") lyr.lightType = LightType.AMBIENT;
+            else if (lt === "environment") lyr.lightType = LightType.ENVIRONMENT;
+            else lyr.lightType = LightType.POINT;
+        }
+        if (args.intensity !== undefined) {
+            lyr.property("ADBE Light Options Group").property("ADBE Light Intensity").setValue(Number(args.intensity));
+        }
+    } else if (kind === "mesh") {
+        if (typeof comp.layers.addParametricMesh !== "function") {
+            throw new Error("Parametric 3D Mesh requires AE 26.3+ (addParametricMesh not available)");
+        }
+        var mType = args.meshType ? String(args.meshType) : "cube";
+        lyr = comp.layers.addParametricMesh(mType);
+        if (name) lyr.name = name;
+    } else {
+        throw new Error("Unsupported layer type: " + kind);
+    }
+
+    if (args.position) {
+        lyr.property("ADBE Transform Group").property("ADBE Position").setValue(args.position);
+    }
+    if (args.threeDLayer !== undefined) {
+        lyr.threeDLayer = !!args.threeDLayer;
+    }
+    if (args.parent) {
+        lyr.parent = AEMCP_STUDIO.findLayer(comp, args.parent);
+    }
+    if (args.inPoint !== undefined) lyr.inPoint = Number(args.inPoint);
+    if (args.outPoint !== undefined) lyr.outPoint = Number(args.outPoint);
+
+    return {
+        comp: { id: comp.id, name: comp.name },
+        id: lyr.id,
+        index: lyr.index,
+        name: lyr.name,
+        type: AEMCP_STUDIO.layerTypeName(lyr)
+    };
+}, false);
+
+AEMCP_STUDIO.registerOp("layer_info", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var tr = lyr.property("ADBE Transform Group");
+    var fxGroup = lyr.property("ADBE Effect Parade");
+    var effects = [];
+    var i;
+    if (fxGroup) {
+        for (i = 1; i <= fxGroup.numProperties; i++) {
+            effects.push({
+                index: i,
+                name: fxGroup.property(i).name,
+                matchName: fxGroup.property(i).matchName,
+                enabled: !!fxGroup.property(i).enabled
+            });
+        }
+    }
+    var out = {
+        comp: { id: comp.id, name: comp.name },
+        id: lyr.id,
+        index: lyr.index,
+        name: lyr.name,
+        comment: lyr.comment,
+        type: AEMCP_STUDIO.layerTypeName(lyr),
+        enabled: !!lyr.enabled,
+        locked: !!lyr.locked,
+        shy: !!lyr.shy,
+        solo: !!lyr.solo,
+        threeDLayer: !!lyr.threeDLayer,
+        guideLayer: !!lyr.guideLayer,
+        adjustmentLayer: !!lyr.adjustmentLayer,
+        motionBlur: !!lyr.motionBlur,
+        inPoint: lyr.inPoint,
+        outPoint: lyr.outPoint,
+        startTime: lyr.startTime,
+        stretch: lyr.stretch,
+        label: lyr.label,
+        parentId: lyr.parent ? lyr.parent.id : null,
+        transform: {
+            anchorPoint: tr.property("ADBE Anchor Point") ? AEMCP_STUDIO.safeValue(tr.property("ADBE Anchor Point").value) : null,
+            position: tr.property("ADBE Position") ? AEMCP_STUDIO.safeValue(tr.property("ADBE Position").value) : null,
+            scale: tr.property("ADBE Scale") ? AEMCP_STUDIO.safeValue(tr.property("ADBE Scale").value) : null,
+            rotation: tr.property("ADBE Rotate Z") ? AEMCP_STUDIO.safeValue(tr.property("ADBE Rotate Z").value) : null,
+            opacity: tr.property("ADBE Opacity") ? AEMCP_STUDIO.safeValue(tr.property("ADBE Opacity").value) : null
+        },
+        effects: effects
+    };
+    try {
+        if (typeof lyr.trackMatteType !== "undefined") {
+            out.hasTrackMatte = (lyr.trackMatteType !== TrackMatteType.NO_TRACK_MATTE);
+            out.trackMatteType = String(lyr.trackMatteType);
+        }
+        if (typeof lyr.trackMatteLayer !== "undefined" && lyr.trackMatteLayer) {
+            out.trackMatteLayerId = lyr.trackMatteLayer.id;
+            out.trackMatteLayerName = lyr.trackMatteLayer.name;
+        }
+    } catch (eTm) {}
+    return out;
+}, true);
+
+AEMCP_STUDIO.registerOp("layer_set", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var tr = lyr.property("ADBE Transform Group");
+
+    if (args.name !== undefined) lyr.name = String(args.name);
+    if (args.comment !== undefined) lyr.comment = String(args.comment);
+    if (args.enabled !== undefined) lyr.enabled = !!args.enabled;
+    if (args.locked !== undefined) lyr.locked = !!args.locked;
+    if (args.shy !== undefined) lyr.shy = !!args.shy;
+    if (args.solo !== undefined) lyr.solo = !!args.solo;
+    if (args.threeDLayer !== undefined) lyr.threeDLayer = !!args.threeDLayer;
+    if (args.guideLayer !== undefined) lyr.guideLayer = !!args.guideLayer;
+    if (args.adjustmentLayer !== undefined) lyr.adjustmentLayer = !!args.adjustmentLayer;
+    if (args.collapseTransformation !== undefined) lyr.collapseTransformation = !!args.collapseTransformation;
+    if (args.preserveTransparency !== undefined) lyr.preserveTransparency = !!args.preserveTransparency;
+    if (args.effectsActive !== undefined) lyr.effectsActive = !!args.effectsActive;
+    if (args.environmentLayer !== undefined) lyr.environmentLayer = !!args.environmentLayer;
+    if (args.motionBlur !== undefined) lyr.motionBlur = !!args.motionBlur;
+    if (args.label !== undefined) lyr.label = Number(args.label);
+    if (args.startTime !== undefined) lyr.startTime = Number(args.startTime);
+    if (args.inPoint !== undefined) lyr.inPoint = Number(args.inPoint);
+    if (args.outPoint !== undefined) lyr.outPoint = Number(args.outPoint);
+    if (args.stretch !== undefined) lyr.stretch = Number(args.stretch);
+    if (args.blendMode !== undefined) lyr.blendingMode = AEMCP_STUDIO.parseBlendMode(args.blendMode);
+
+    if (args.parent !== undefined) {
+        if (args.parent === null || args.parent === "") {
+            lyr.parent = null;
+        } else {
+            lyr.parent = AEMCP_STUDIO.findLayer(comp, args.parent);
+        }
+    }
+
+    if (args.anchor !== undefined) tr.property("ADBE Anchor Point").setValue(args.anchor);
+    if (args.position !== undefined) tr.property("ADBE Position").setValue(args.position);
+    if (args.scale !== undefined) tr.property("ADBE Scale").setValue(args.scale);
+    if (args.opacity !== undefined) tr.property("ADBE Opacity").setValue(Number(args.opacity));
+    if (args.rotation !== undefined) tr.property("ADBE Rotate Z").setValue(Number(args.rotation));
+    if (args.xRotation !== undefined) tr.property("ADBE Rotate X").setValue(Number(args.xRotation));
+    if (args.yRotation !== undefined) tr.property("ADBE Rotate Y").setValue(Number(args.yRotation));
+    if (args.zRotation !== undefined) tr.property("ADBE Rotate Z").setValue(Number(args.zRotation));
+    if (args.orientation !== undefined) tr.property("ADBE Orientation").setValue(args.orientation);
+
+    return { id: lyr.id, index: lyr.index, name: lyr.name };
+}, false);
+
+AEMCP_STUDIO.registerOp("layer_track_matte", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var modeStr = String(args.mode || "alpha").toLowerCase();
+
+    if (modeStr === "none" || args.matteLayer === null) {
+        if (typeof lyr.removeTrackMatte === "function") {
+            lyr.removeTrackMatte();
+        } else {
+            lyr.trackMatteType = TrackMatteType.NO_TRACK_MATTE;
+        }
+        return { id: lyr.id, name: lyr.name, hasTrackMatte: false };
+    }
+
+    if (args.matteLayer === undefined || args.matteLayer === "") {
+        throw new Error("layer_track_matte requires 'matteLayer' unless mode='none'");
+    }
+    var matteLyr = AEMCP_STUDIO.findLayer(comp, args.matteLayer);
+    var tmType = AEMCP_STUDIO.parseTrackMatte(modeStr);
+
+    if (typeof lyr.setTrackMatte === "function") {
+        lyr.setTrackMatte(matteLyr, tmType);
+    } else {
+        matteLyr.moveBefore(lyr);
+        lyr.trackMatteType = tmType;
+    }
+
+    return {
+        id: lyr.id,
+        name: lyr.name,
+        hasTrackMatte: true,
+        mode: modeStr,
+        matteLayerId: matteLyr.id,
+        matteLayerName: matteLyr.name
+    };
+}, false);
+
+AEMCP_STUDIO.registerOp("layer_duplicate", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var count = args.count ? Math.max(1, Number(args.count)) : 1;
+    var created = [];
+    var i, dup;
+    for (i = 0; i < count; i++) {
+        dup = lyr.duplicate();
+        created.push({ id: dup.id, index: dup.index, name: dup.name });
+    }
+    return { sourceId: lyr.id, created: created };
+}, false);
+
+AEMCP_STUDIO.registerOp("layer_remove", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var refs = AEMCP_STUDIO.isArray(args.layers) ? args.layers : [args.layer];
+    var targets = [];
+    var removed = [];
+    var i, lyr;
+    for (i = 0; i < refs.length; i++) {
+        lyr = AEMCP_STUDIO.findLayer(comp, refs[i]);
+        targets.push(lyr);
+    }
+    for (i = 0; i < targets.length; i++) {
+        removed.push({ id: targets[i].id, name: targets[i].name });
+        targets[i].remove();
+    }
+    return { removed: removed };
+}, false);
+
+AEMCP_STUDIO.registerOp("layer_reorder", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var placement = String(args.placement || "before").toLowerCase();
+    if (placement === "top") {
+        lyr.moveToBeginning();
+    } else if (placement === "bottom") {
+        lyr.moveToEnd();
+    } else {
+        var target = AEMCP_STUDIO.findLayer(comp, args.targetLayer);
+        if (placement === "after") lyr.moveAfter(target);
+        else lyr.moveBefore(target);
+    }
+    return { id: lyr.id, index: lyr.index, name: lyr.name };
+}, false);
+
+AEMCP_STUDIO.registerOp("layer_precompose", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    if (!AEMCP_STUDIO.isArray(args.layers) || args.layers.length === 0) {
+        throw new Error("layer_precompose requires non-empty 'layers' array");
+    }
+    var indices = [];
+    var i, lyr;
+    for (i = 0; i < args.layers.length; i++) {
+        lyr = AEMCP_STUDIO.findLayer(comp, args.layers[i]);
+        indices.push(lyr.index);
+    }
+    var name = args.name ? String(args.name) : "Pre-comp 1";
+    var moveAll = (args.moveAllAttributes !== false);
+    var newComp = comp.layers.precompose(indices, name, moveAll);
+    return {
+        comp: { id: newComp.id, name: newComp.name, numLayers: newComp.numLayers }
+    };
+}, false);
+
+AEMCP_STUDIO.registerOp("layer_stagger", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    if (!AEMCP_STUDIO.isArray(args.layers) || args.layers.length === 0) {
+        throw new Error("layer_stagger requires non-empty 'layers' array");
+    }
+    var step;
+    if (args.stepSeconds !== undefined) {
+        step = Number(args.stepSeconds);
+    } else if (args.stepFrames !== undefined) {
+        step = Number(args.stepFrames) / comp.frameRate;
+    } else {
+        step = 2 / comp.frameRate;
+    }
+    var base = (args.startTime !== undefined) ? Number(args.startTime) : 0;
+    var updated = [];
+    var i, lyr, targetStart, delta;
+    for (i = 0; i < args.layers.length; i++) {
+        lyr = AEMCP_STUDIO.findLayer(comp, args.layers[i]);
+        targetStart = base + i * step;
+        delta = targetStart - lyr.inPoint;
+        lyr.startTime = lyr.startTime + delta;
+        updated.push({ id: lyr.id, name: lyr.name, inPoint: lyr.inPoint, outPoint: lyr.outPoint, startTime: lyr.startTime });
+    }
+    return { stepSeconds: step, layers: updated };
+}, false);
+
+AEMCP_STUDIO.registerOp("layer_center_anchor", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var refs = AEMCP_STUDIO.isArray(args.layers) ? args.layers : [args.layer];
+    var results = [];
+    var i, lyr;
+    for (i = 0; i < refs.length; i++) {
+        lyr = AEMCP_STUDIO.findLayer(comp, refs[i]);
+        results.push(AEMCP_STUDIO.centerLayerAnchor(lyr, args.atTime));
+    }
+    return { results: results };
+}, false);
+
+AEMCP_STUDIO.registerOp("layer_time_remap", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    if (!lyr.canSetTimeRemapEnabled) {
+        throw new Error("Layer '" + lyr.name + "' does not support Time Remapping");
+    }
+    if (args.enabled !== undefined) {
+        lyr.timeRemapEnabled = !!args.enabled;
+    }
+    return { id: lyr.id, name: lyr.name, timeRemapEnabled: !!lyr.timeRemapEnabled };
+}, false);
+
+/* ---------------- Property Operations ---------------- */
+
+AEMCP_STUDIO.registerOp("property_get", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    return AEMCP_STUDIO.serializePropMeta(prop, true);
+}, true);
+
+AEMCP_STUDIO.registerOp("property_set", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    if (!AEMCP_STUDIO.isWritableProp(prop)) {
+        throw new Error("Property '" + prop.name + "' cannot be set directly");
+    }
+    prop.setValue(args.value);
+    return AEMCP_STUDIO.serializePropMeta(prop, true);
+}, false);
+
+AEMCP_STUDIO.dumpPropTree = function (group, depth, maxDepth, counter, maxNodes, includeValues) {
+    var node = AEMCP_STUDIO.serializePropMeta(group, includeValues);
+    counter.count++;
+    if (group.propertyType !== PropertyType.PROPERTY && depth < maxDepth && counter.count < maxNodes) {
+        node.children = [];
+        var i, ch;
+        for (i = 1; i <= group.numProperties && counter.count < maxNodes; i++) {
+            ch = group.property(i);
+            if (ch) {
+                node.children.push(AEMCP_STUDIO.dumpPropTree(ch, depth + 1, maxDepth, counter, maxNodes, includeValues));
+            }
+        }
+    }
+    return node;
+};
+
+AEMCP_STUDIO.registerOp("property_tree", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var root = args.root ? AEMCP_STUDIO.resolveProperty(lyr, args.root) : lyr;
+    var maxDepth = args.maxDepth ? Number(args.maxDepth) : 4;
+    var maxNodes = args.maxNodes ? Number(args.maxNodes) : 400;
+    var includeValues = (args.includeValues !== false);
+    var counter = { count: 0 };
+    var tree = [];
+    var i, ch;
+    if (root === lyr || root.propertyType !== PropertyType.PROPERTY) {
+        for (i = 1; i <= root.numProperties && counter.count < maxNodes; i++) {
+            ch = root.property(i);
+            if (ch) tree.push(AEMCP_STUDIO.dumpPropTree(ch, 1, maxDepth, counter, maxNodes, includeValues));
+        }
+    } else {
+        tree.push(AEMCP_STUDIO.dumpPropTree(root, 1, maxDepth, counter, maxNodes, includeValues));
+    }
+    return {
+        layer: { id: lyr.id, name: lyr.name },
+        nodeCount: counter.count,
+        truncated: counter.count >= maxNodes,
+        tree: tree
+    };
+}, true);
+
+AEMCP_STUDIO.registerOp("property_separate", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property || "position");
+    if (!prop.isSeparationLeader) {
+        throw new Error("Property '" + prop.name + "' does not support dimension separation");
+    }
+    if (args.separated !== undefined) {
+        prop.dimensionsSeparated = !!args.separated;
+    }
+    return {
+        name: prop.name,
+        matchName: prop.matchName,
+        dimensionsSeparated: !!prop.dimensionsSeparated
+    };
+}, false);
+
+/* ---------------- Keyframe Operations ---------------- */
+
+AEMCP_STUDIO.serializeKey = function (prop, k) {
+    var rec = {
+        keyIndex: k,
+        time: prop.keyTime(k),
+        value: AEMCP_STUDIO.safeValue(prop.keyValue(k)),
+        inInterpolation: AEMCP_STUDIO.interpName(prop.keyInInterpolationType(k)),
+        outInterpolation: AEMCP_STUDIO.interpName(prop.keyOutInterpolationType(k))
+    };
+    try {
+        var ins = prop.keyInTemporalEase(k);
+        var outs = prop.keyOutTemporalEase(k);
+        var inList = [];
+        var outList = [];
+        var i;
+        for (i = 0; i < ins.length; i++) inList.push({ speed: ins[i].speed, influence: ins[i].influence });
+        for (i = 0; i < outs.length; i++) outList.push({ speed: outs[i].speed, influence: outs[i].influence });
+        rec.inEase = inList;
+        rec.outEase = outList;
+    } catch (eEase) {}
+    return rec;
+};
+
+AEMCP_STUDIO.registerOp("keyframe_get", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    var keys = [];
+    var k;
+    for (k = 1; k <= prop.numKeys; k++) {
+        keys.push(AEMCP_STUDIO.serializeKey(prop, k));
+    }
+    return {
+        property: prop.name,
+        matchName: prop.matchName,
+        numKeys: prop.numKeys,
+        keys: keys
+    };
+}, true);
+
+AEMCP_STUDIO.applyEasePairBetweenKeys = function (prop, kStart, kEnd, bezierSpec) {
+    var t0 = prop.keyTime(kStart);
+    var t1 = prop.keyTime(kEnd);
+    var dt = t1 - t0;
+    if (!(dt > 0)) return;
+    var v0 = prop.keyValue(kStart);
+    var v1 = prop.keyValue(kEnd);
+    var pair = AEMCP_STUDIO.bezierToEaseArrays(prop, v0, v1, dt, bezierSpec);
+
+    prop.setInterpolationTypeAtKey(kStart, prop.keyInInterpolationType(kStart), KeyframeInterpolationType.BEZIER);
+    prop.setInterpolationTypeAtKey(kEnd, KeyframeInterpolationType.BEZIER, prop.keyOutInterpolationType(kEnd));
+
+    var curStartIn = prop.keyInTemporalEase(kStart);
+    var curEndOut = prop.keyOutTemporalEase(kEnd);
+    prop.setTemporalEaseAtKey(kStart, curStartIn, pair.outArr);
+    prop.setTemporalEaseAtKey(kEnd, pair.inArr, curEndOut);
+};
+
+AEMCP_STUDIO.registerOp("keyframe_set", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    if (!prop.canVaryOverTime) {
+        throw new Error("Property '" + prop.name + "' cannot be keyframed");
+    }
+    if (!AEMCP_STUDIO.isArray(args.keys) || args.keys.length === 0) {
+        throw new Error("keyframe_set requires non-empty 'keys' array");
+    }
+    if (args.clearExisting !== false) {
+        while (prop.numKeys > 0) prop.removeKey(1);
+    }
+
+    var sorted = args.keys.slice(0);
+    sorted.sort(function (a, b) { return Number(a.t) - Number(b.t); });
+
+    var i, item, kIdx;
+    var keyIndices = [];
+    for (i = 0; i < sorted.length; i++) {
+        item = sorted[i];
+        kIdx = prop.addKey(Number(item.t));
+        prop.setValueAtKey(kIdx, item.v);
+        keyIndices.push(kIdx);
+    }
+
+    /* Apply base interpolation / ease if requested */
+    if (args.interpolation || args.ease) {
+        var itp = AEMCP_STUDIO.parseInterp(args.interpolation || "bezier");
+        var easeArr = args.ease ? AEMCP_STUDIO.normalizeEaseList(prop, args.ease) : null;
+        for (i = 0; i < sorted.length; i++) {
+            var kCur = prop.nearestKeyIndex(Number(sorted[i].t));
+            prop.setInterpolationTypeAtKey(kCur, itp, itp);
+            if (easeArr && itp === KeyframeInterpolationType.BEZIER) {
+                prop.setTemporalEaseAtKey(kCur, easeArr, easeArr);
+            }
+        }
+    }
+
+    /* Apply segment-level bezier / preset (top-level or per-key sorted[i].bezier) */
+    var baseBez = args.bezier || args.preset || null;
+    var hasPerKeyBezier = false;
+    for (i = 0; i < sorted.length - 1; i++) {
+        if (sorted[i].bezier) {
+            hasPerKeyBezier = true;
+            break;
+        }
+    }
+    if (baseBez || hasPerKeyBezier) {
+        for (i = 0; i < sorted.length - 1; i++) {
+            var segBez = sorted[i].bezier || baseBez;
+            if (segBez) {
+                var kA = prop.nearestKeyIndex(Number(sorted[i].t));
+                var kB = prop.nearestKeyIndex(Number(sorted[i + 1].t));
+                AEMCP_STUDIO.applyEasePairBetweenKeys(prop, kA, kB, segBez);
+            }
+        }
+    }
+
+    var resultKeys = [];
+    var k;
+    for (k = 1; k <= prop.numKeys; k++) {
+        resultKeys.push(AEMCP_STUDIO.serializeKey(prop, k));
+    }
+    return { property: prop.name, numKeys: prop.numKeys, keys: resultKeys };
+}, false);
+
+AEMCP_STUDIO.registerOp("keyframe_ease", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    if (prop.numKeys === 0) throw new Error("Property has no keyframes");
+
+    var i;
+    if (args.bezier || args.preset) {
+        var bez = args.bezier || args.preset;
+        for (i = 1; i < prop.numKeys; i++) {
+            AEMCP_STUDIO.applyEasePairBetweenKeys(prop, i, i + 1, bez);
+        }
+    } else {
+        var indices = AEMCP_STUDIO.isArray(args.keyIndices) ? args.keyIndices : null;
+        var kList = [];
+        if (indices) {
+            for (i = 0; i < indices.length; i++) kList.push(Number(indices[i]));
+        } else {
+            for (i = 1; i <= prop.numKeys; i++) kList.push(i);
+        }
+        var itp = args.interpolation ? AEMCP_STUDIO.parseInterp(args.interpolation) : KeyframeInterpolationType.BEZIER;
+        var inEase = args.inEase ? AEMCP_STUDIO.normalizeEaseList(prop, args.inEase) : null;
+        var outEase = args.outEase ? AEMCP_STUDIO.normalizeEaseList(prop, args.outEase) : null;
+        for (i = 0; i < kList.length; i++) {
+            var ki = kList[i];
+            prop.setInterpolationTypeAtKey(ki, itp, itp);
+            if (inEase || outEase) {
+                prop.setTemporalEaseAtKey(
+                    ki,
+                    inEase || prop.keyInTemporalEase(ki),
+                    outEase || prop.keyOutTemporalEase(ki)
+                );
+            }
+        }
+    }
+
+    var out = [];
+    for (i = 1; i <= prop.numKeys; i++) out.push(AEMCP_STUDIO.serializeKey(prop, i));
+    return { property: prop.name, keys: out };
+}, false);
+
+AEMCP_STUDIO.registerOp("keyframe_edit", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    var mode = String(args.mode || "set_value").toLowerCase();
+    var k;
+    if (mode === "add") {
+        k = prop.addKey(Number(args.time));
+        if (args.value !== undefined) prop.setValueAtKey(k, args.value);
+        return { keyIndex: k, numKeys: prop.numKeys };
+    }
+    if (mode === "remove") {
+        prop.removeKey(Number(args.keyIndex));
+        return { removedKey: Number(args.keyIndex), numKeys: prop.numKeys };
+    }
+    if (mode === "set_value") {
+        k = Number(args.keyIndex);
+        prop.setValueAtKey(k, args.value);
+        return AEMCP_STUDIO.serializeKey(prop, k);
+    }
+    if (mode === "set_label") {
+        k = Number(args.keyIndex);
+        if (typeof prop.setLabelAtKey !== "function") {
+            throw new Error("setLabelAtKey requires AE 22.6+");
+        }
+        prop.setLabelAtKey(k, Number(args.label));
+        return { keyIndex: k, label: prop.keyLabel(k) };
+    }
+    throw new Error("Unsupported keyframe_edit mode: " + mode);
+}, false);
+
+AEMCP_STUDIO.registerOp("keyframe_tangent", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    var k = Number(args.keyIndex);
+    if (args.spatialAutoBezier !== undefined) prop.setSpatialAutoBezierAtKey(k, !!args.spatialAutoBezier);
+    if (args.spatialContinuous !== undefined) prop.setSpatialContinuousAtKey(k, !!args.spatialContinuous);
+    if (args.temporalAutoBezier !== undefined) prop.setTemporalAutoBezierAtKey(k, !!args.temporalAutoBezier);
+    if (args.temporalContinuous !== undefined) prop.setTemporalContinuousAtKey(k, !!args.temporalContinuous);
+    if (args.inSpatialTangent !== undefined || args.outSpatialTangent !== undefined) {
+        prop.setSpatialTangentsAtKey(
+            k,
+            args.inSpatialTangent || prop.keyInSpatialTangent(k),
+            args.outSpatialTangent || prop.keyOutSpatialTangent(k)
+        );
+    }
+    return AEMCP_STUDIO.serializeKey(prop, k);
+}, false);
+
+AEMCP_STUDIO.registerOp("keyframe_copy", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var srcLyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var srcProp = AEMCP_STUDIO.resolveProperty(srcLyr, args.property);
+    var dstComp = args.toComp ? AEMCP_STUDIO.findComp(args.toComp) : comp;
+    var dstLyr = args.toLayer ? AEMCP_STUDIO.findLayer(dstComp, args.toLayer) : srcLyr;
+    var dstProp = AEMCP_STUDIO.resolveProperty(dstLyr, args.toProperty || args.property);
+
+    if (srcProp.numKeys === 0) throw new Error("Source property has no keyframes");
+    if (args.clearExisting !== false) {
+        while (dstProp.numKeys > 0) dstProp.removeKey(1);
+    }
+    var baseT = srcProp.keyTime(1);
+    var shift = (args.offset !== undefined && args.offset !== null) ? (Number(args.offset) - baseT) : 0;
+    var k, nk;
+    for (k = 1; k <= srcProp.numKeys; k++) {
+        nk = dstProp.addKey(srcProp.keyTime(k) + shift);
+        dstProp.setValueAtKey(nk, srcProp.keyValue(k));
+        try {
+            dstProp.setInterpolationTypeAtKey(nk, srcProp.keyInInterpolationType(k), srcProp.keyOutInterpolationType(k));
+            dstProp.setTemporalEaseAtKey(nk, srcProp.keyInTemporalEase(k), srcProp.keyOutTemporalEase(k));
+        } catch (eCopyEase) {}
+    }
+    return { copiedKeys: srcProp.numKeys, targetNumKeys: dstProp.numKeys };
+}, false);
+
+AEMCP_STUDIO.registerOp("keyframe_offset", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    var delta = Number(args.delta || 0);
+    var snap = [];
+    var k, nk;
+    for (k = 1; k <= prop.numKeys; k++) {
+        snap.push({
+            t: prop.keyTime(k) + delta,
+            v: prop.keyValue(k),
+            inI: prop.keyInInterpolationType(k),
+            outI: prop.keyOutInterpolationType(k),
+            inE: prop.keyInTemporalEase(k),
+            outE: prop.keyOutTemporalEase(k)
+        });
+    }
+    while (prop.numKeys > 0) prop.removeKey(1);
+    for (k = 0; k < snap.length; k++) {
+        nk = prop.addKey(snap[k].t);
+        prop.setValueAtKey(nk, snap[k].v);
+        try {
+            prop.setInterpolationTypeAtKey(nk, snap[k].inI, snap[k].outI);
+            prop.setTemporalEaseAtKey(nk, snap[k].inE, snap[k].outE);
+        } catch (e1) {}
+    }
+    return { shiftedKeys: snap.length, delta: delta };
+}, false);
+
+AEMCP_STUDIO.registerOp("keyframe_reverse", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    var n = prop.numKeys;
+    if (n < 2) return { reversed: 0 };
+    var vals = [];
+    var k;
+    for (k = 1; k <= n; k++) vals.push(prop.keyValue(k));
+    for (k = 1; k <= n; k++) prop.setValueAtKey(k, vals[n - k]);
+    return { reversed: n };
+}, false);
+
+AEMCP_STUDIO.registerOp("keyframe_scale_timing", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    if (prop.numKeys === 0) return { scaled: 0 };
+    var factor = Number(args.factor || 1);
+    var pivot = (args.pivotTime !== undefined && args.pivotTime !== null) ? Number(args.pivotTime) : prop.keyTime(1);
+    var snap = [];
+    var k, nk;
+    for (k = 1; k <= prop.numKeys; k++) {
+        snap.push({
+            t: pivot + (prop.keyTime(k) - pivot) * factor,
+            v: prop.keyValue(k),
+            inI: prop.keyInInterpolationType(k),
+            outI: prop.keyOutInterpolationType(k),
+            inE: prop.keyInTemporalEase(k),
+            outE: prop.keyOutTemporalEase(k)
+        });
+    }
+    while (prop.numKeys > 0) prop.removeKey(1);
+    for (k = 0; k < snap.length; k++) {
+        nk = prop.addKey(snap[k].t);
+        prop.setValueAtKey(nk, snap[k].v);
+        try {
+            prop.setInterpolationTypeAtKey(nk, snap[k].inI, snap[k].outI);
+            prop.setTemporalEaseAtKey(nk, snap[k].inE, snap[k].outE);
+        } catch (e2) {}
+    }
+    return { scaled: snap.length, factor: factor, pivotTime: pivot };
+}, false);
+
+AEMCP_STUDIO.registerOp("keyframe_clear", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    var n = prop.numKeys;
+    while (prop.numKeys > 0) prop.removeKey(1);
+    return { cleared: n };
+}, false);
+
+/* ---------------- Expression Operations ---------------- */
+
+AEMCP_STUDIO.buildLinkExpression = function (link) {
+    var compExpr = link.comp ? ("comp(" + JSON.stringify(String(link.comp)) + ")") : "thisComp";
+    var lyrRef = (typeof link.layer === "number") ? String(link.layer) : JSON.stringify(String(link.layer));
+    var expr = compExpr + ".layer(" + lyrRef + ")";
+    var alias = AEMCP_STUDIO.PROP_ALIASES[String(link.property)];
+    var segs = alias ? alias : String(link.property).split(".");
+    var i;
+    if (segs[0] === "Effects") {
+        expr += ".effect(" + JSON.stringify(segs[1]) + ")";
+        for (i = 2; i < segs.length; i++) {
+            expr += "(" + JSON.stringify(segs[i]) + ")";
+        }
+    } else {
+        for (i = 0; i < segs.length; i++) {
+            expr += "(" + JSON.stringify(segs[i]) + ")";
+        }
+    }
+    return expr;
+};
+
+AEMCP_STUDIO.registerOp("expression_set", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    if (!prop.canSetExpression) {
+        throw new Error("Property '" + prop.name + "' does not support expressions");
+    }
+    var exprText = args.expression;
+    if (!exprText && args.link) {
+        exprText = AEMCP_STUDIO.buildLinkExpression(args.link);
+    }
+    if (exprText === undefined || exprText === null) {
+        throw new Error("expression_set requires 'expression' or 'link'");
+    }
+    prop.expression = String(exprText);
+    if (args.enabled !== undefined) {
+        prop.expressionEnabled = !!args.enabled;
+    }
+    return {
+        property: prop.name,
+        matchName: prop.matchName,
+        expression: prop.expression,
+        expressionEnabled: !!prop.expressionEnabled,
+        expressionError: prop.expressionError || "",
+        value: AEMCP_STUDIO.safeValue(prop.value)
+    };
+}, false);
+
+AEMCP_STUDIO.registerOp("expression_clear", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    prop.expression = "";
+    return { property: prop.name, cleared: true };
+}, false);
+
+AEMCP_STUDIO.registerOp("expression_validate", function (args) {
+    var errors = [];
+    var i, item, j, lyr, compErrors;
+    if (args && args.comp) {
+        var c = AEMCP_STUDIO.findComp(args.comp);
+        for (j = 1; j <= c.numLayers; j++) {
+            lyr = c.layer(j);
+            compErrors = [];
+            AEMCP_STUDIO.checkGroupExpressions(lyr, lyr, compErrors);
+            for (i = 0; i < compErrors.length; i++) {
+                compErrors[i].compName = c.name;
+                errors.push(compErrors[i]);
+            }
+        }
+    } else {
+        for (i = 1; i <= app.project.numItems; i++) {
+            item = app.project.item(i);
+            if (item instanceof CompItem) {
+                for (j = 1; j <= item.numLayers; j++) {
+                    lyr = item.layer(j);
+                    compErrors = [];
+                    AEMCP_STUDIO.checkGroupExpressions(lyr, lyr, compErrors);
+                    var k;
+                    for (k = 0; k < compErrors.length; k++) {
+                        compErrors[k].compName = item.name;
+                        errors.push(compErrors[k]);
+                    }
+                }
+            }
+        }
+    }
+    return { valid: errors.length === 0, errorCount: errors.length, errors: errors };
+}, true);
+
+AEMCP_STUDIO.registerOp("expression_autofix", function (args) {
+    if (!args || !args.from || !args.to) {
+        throw new Error("expression_autofix requires 'from' and 'to'");
+    }
+    app.project.autoFixExpressions(String(args.from), String(args.to));
+    return { from: String(args.from), to: String(args.to), done: true };
+}, false);

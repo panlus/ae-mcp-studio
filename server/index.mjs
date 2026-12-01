@@ -1,0 +1,171 @@
+#!/usr/bin/env node
+import http from "node:http";
+import { randomUUID } from "node:crypto";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { defaultBridge } from "./bridge-client.mjs";
+import { registerStatusTool } from "./tools/status.mjs";
+import { registerDialogTool } from "./tools/dialog.mjs";
+import { registerEvalJsxTool } from "./tools/eval_jsx.mjs";
+import { registerProjectTool } from "./tools/project.mjs";
+import { registerCompTool } from "./tools/comp.mjs";
+import { registerEffectTool } from "./tools/effect.mjs";
+import { registerVisualTool } from "./tools/visual.mjs";
+import { registerLayerTool } from "./tools/layer.mjs";
+import { registerPropertyTool } from "./tools/property.mjs";
+import { registerKeyframeTool } from "./tools/keyframe.mjs";
+import { registerExpressionTool } from "./tools/expression.mjs";
+import { registerShapeTool } from "./tools/shape.mjs";
+import { registerTextTool } from "./tools/text.mjs";
+import { registerMaskTool } from "./tools/mask.mjs";
+import { registerScene3dTool } from "./tools/scene3d.mjs";
+import { registerFootageTool } from "./tools/footage.mjs";
+import { registerItemTool } from "./tools/item.mjs";
+import { registerMarkerTool } from "./tools/marker.mjs";
+import { registerGuideTool } from "./tools/guide.mjs";
+import { registerRenderQueueTool } from "./tools/render_queue.mjs";
+import { registerAppTool } from "./tools/app.mjs";
+import { registerAssetsTool } from "./tools/assets.mjs";
+import { registerAudioTool } from "./tools/audio.mjs";
+import { registerBatchTool } from "./tools/batch.mjs";
+import { registerLibraryTool } from "./tools/library.mjs";
+import { registerPresetTool } from "./tools/preset.mjs";
+
+export const STUDIO_INSTRUCTIONS = [
+  "You are operating After Effects through AE MCP Studio (ae-mcp-studio v0.3.1).",
+  "1. Editability first: NEVER bake dense per-frame keyframes unless explicitly requested; use ae_keyframe with Cubic-Bezier curves/presets or clean expressions, and organize/color-label layers cleanly.",
+  "2. Inspect before mutating: call ae_status, ae_comp(info), ae_shape(inspect), or ae_effect(list/probe_enum) before guessing matchNames or plugin enum values. Bound large reads first.",
+  "3. Stateless stable addressing: always pass explicit 'comp' and '@id:<layerId>' across calls; never assume the user kept the active comp or layer indices unchanged.",
+  "4. Hybrid 3D Renderer Precomp: NEVER degrade an entire Classic 3D master comp to Cinema 4D just for localized extruded text/shapes; isolate extruded geometry into a child precomp with ae_3d(action='hybrid_precomp') (Collapse Transformations OFF + world-space camera sync).",
+  "5. Modal dialog safety: if any tool fails with code BLOCKED_BY_DIALOG, STOP mutating calls, report the dialog title/text (or inspect/dismiss with ae_dialog), and recover cleanly.",
+  "6. Safe snapshots & visual stop-on-pass: use ae_project(action='snapshot') before risky edits; verify visual layout with ae_render_visual, and stop re-rendering once verified. Red Giant Universe hung AE in the GUI (add or render): ae_effect refuses it and ae_render_visual renders Universe comps with aerender (save first); apply Universe headless via AfterFX.com -noui -r (hazard list configurable in <userData>/ae-mcp-studio/config.json). Deep Glow 2 / BCC / Sapphire work normally.",
+  "7. ExtendScript escape hatch: ae_eval_jsx runs strictly ES3 (var/function only; no let/const/arrow functions/Object.keys/chained ternaries). See skills/ae-mcp-studio/SKILL.md for full compositing craft & AE gotchas."
+].join("\n");
+
+export function createStudioMcpServer(bridge = defaultBridge) {
+  const server = new McpServer(
+    {
+      name: "ae-mcp-studio",
+      version: "0.3.1"
+    },
+    {
+      instructions: STUDIO_INSTRUCTIONS
+    }
+  );
+
+  registerStatusTool(server, bridge);
+  registerDialogTool(server, bridge);
+  registerEvalJsxTool(server, bridge);
+  registerProjectTool(server, bridge);
+  registerCompTool(server, bridge);
+  registerEffectTool(server, bridge);
+  registerVisualTool(server, bridge);
+
+  registerLayerTool(server, bridge);
+  registerPropertyTool(server, bridge);
+  registerKeyframeTool(server, bridge);
+  registerExpressionTool(server, bridge);
+  registerShapeTool(server, bridge);
+  registerTextTool(server, bridge);
+  registerMaskTool(server, bridge);
+  registerScene3dTool(server, bridge);
+  registerFootageTool(server, bridge);
+  registerItemTool(server, bridge);
+  registerMarkerTool(server, bridge);
+  registerGuideTool(server, bridge);
+  registerRenderQueueTool(server, bridge);
+  registerAppTool(server, bridge);
+  registerBatchTool(server, bridge);
+
+  registerAudioTool(server, bridge);
+  registerAssetsTool(server, bridge);
+  registerPresetTool(server, bridge);
+  registerLibraryTool(server, bridge);
+
+  return server;
+}
+
+function parseCliArgs(argv) {
+  const out = { http: false, port: 47930, host: "127.0.0.1" };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--http") out.http = true;
+    else if (a === "--port" && argv[i + 1]) out.port = Number(argv[++i]) || 47930;
+    else if (a === "--host" && argv[i + 1]) out.host = argv[++i];
+  }
+  return out;
+}
+
+async function startStdio() {
+  const server = createStudioMcpServer();
+  const transport = new StdioServerTransport();
+  await server.connect(transport);
+  console.error("[ae-mcp-studio] MCP stdio server ready");
+}
+
+async function startHttp(host, port) {
+  const transports = new Map();
+
+  const httpServer = http.createServer(async (req, res) => {
+    const urlPath = (req.url || "/").split("?")[0];
+    if (urlPath !== "/mcp") {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Not found. Use /mcp" }));
+      return;
+    }
+
+    const sessionId = req.headers["mcp-session-id"];
+    let transport = sessionId && transports.get(sessionId);
+
+    if (!transport && req.method === "POST") {
+      const server = createStudioMcpServer();
+      transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: () => randomUUID(),
+        onsessioninitialized: (sid) => {
+          transports.set(sid, transport);
+        }
+      });
+      transport.onclose = () => {
+        if (transport.sessionId) transports.delete(transport.sessionId);
+      };
+      await server.connect(transport);
+    }
+
+    if (!transport) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Invalid or missing MCP session" }));
+      return;
+    }
+
+    try {
+      await transport.handleRequest(req, res);
+    } catch (err) {
+      console.error("[ae-mcp-studio] HTTP handleRequest error:", err);
+      if (!res.headersSent) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: err?.message || "Internal error" }));
+      }
+    }
+  });
+
+  httpServer.listen(port, host, () => {
+    console.error(`[ae-mcp-studio] MCP Streamable HTTP server listening at http://${host}:${port}/mcp`);
+  });
+}
+
+const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/").replace(/^([A-Za-z]:)/, (m) => m));
+if (isMain || process.argv[1]?.endsWith("index.mjs")) {
+  const opts = parseCliArgs(process.argv.slice(2));
+  if (opts.http) {
+    startHttp(opts.host, opts.port).catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+  } else {
+    startStdio().catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+  }
+}

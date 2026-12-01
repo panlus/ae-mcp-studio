@@ -1,0 +1,392 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { z } from "zod";
+import { findAerender, findFfmpeg, getClipboardImagePath } from "../../platform/index.mjs";
+import {
+  buildAlphaView,
+  buildContactSheet,
+  buildCrops,
+  buildOnionSkin,
+  buildPreviewVideo,
+  buildRefComparison,
+  renderFramesWithAerender,
+  samplePixels,
+  waitForFileStable
+} from "../services/visual.mjs";
+import { wrapHandler } from "./util.mjs";
+
+function defaultOutDir() {
+  const dir = path.join(os.tmpdir(), "ae-mcp-studio-visuals");
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function fmtSec(t) {
+  return `${Number(t).toFixed(2)}s`;
+}
+
+export function registerVisualTool(server, bridge) {
+  server.registerTool(
+    "ae_render_visual",
+    {
+      description:
+        "Multi-modal visual verification loop. Actions: frame (single PNG), contact_sheet (multi-timestamp grid), crop (1:1 detail crops), sample_pixels (RGBA sampling), preview_video (lightweight H.264 MP4 via frame sequence or background aerender), onion_skin (motion trail composite), alpha_view (checkerboard RGB + Alpha grayscale), compare_ref (side-by-side / 50% overlay / diff heatmap vs reference or clipboard), clipboard (extract image from OS clipboard).",
+      inputSchema: {
+        action: z
+          .enum([
+            "frame",
+            "contact_sheet",
+            "crop",
+            "sample_pixels",
+            "preview_video",
+            "onion_skin",
+            "alpha_view",
+            "compare_ref",
+            "clipboard"
+          ])
+          .describe("Visual verification action."),
+        comp: z.union([z.string(), z.number()]).optional().describe("Comp name or '@id:N' (defaults to active comp)."),
+        time: z.number().min(0).optional().describe("Timestamp in seconds for frame/crop/sample_pixels/alpha_view/compare_ref."),
+        times: z.array(z.number().min(0)).optional().describe("Array of timestamps in seconds for contact_sheet or onion_skin."),
+        startTime: z.number().min(0).optional().describe("Range start time in seconds (for preview_video / onion_skin)."),
+        endTime: z.number().min(0).optional().describe("Range end time in seconds (for preview_video / onion_skin)."),
+        count: z.number().int().min(2).max(48).optional().describe("Sample count when 'times' is omitted."),
+        outPath: z.string().optional().describe("Destination output path (auto-generated under temp dir if omitted)."),
+        imagePath: z.string().optional().describe("Existing PNG path to reuse instead of rendering at 'time'."),
+        referencePath: z.string().optional().describe("Reference image path for action='compare_ref'."),
+        fromClipboard: z.boolean().optional().describe("Use OS clipboard image as referencePath in compare_ref."),
+        compareMode: z.enum(["side_by_side", "overlay", "diff", "all"]).optional().describe("Comparison layout mode."),
+        opacity: z.number().min(0).max(1).optional().describe("Current render opacity in compareMode='overlay' (default 0.5)."),
+        tint: z.boolean().optional().describe("Tint earlier frames in onion_skin cyan->violet to show motion direction (default true)."),
+        baseOpacity: z.number().min(0.05).max(1).optional().describe("Oldest frame opacity in onion_skin (default 0.22)."),
+        columns: z.number().int().min(1).max(6).optional().describe("Grid columns for contact_sheet (default 2)."),
+        tileWidth: z.number().int().min(160).max(2560).optional().describe("Width per tile in contact_sheet (default 720)."),
+        maxWidth: z.number().int().min(160).max(2560).optional().describe("Max width for preview_video/onion_skin/alpha_view/compare_ref."),
+        previewMode: z.enum(["auto", "frames", "aerender"]).optional().describe("preview_video mode (default 'auto')."),
+        fps: z.number().positive().max(60).optional().describe("Preview video sampling/playback fps (default 8)."),
+        maxFrames: z.number().int().min(2).max(120).optional().describe("Max frames sampled in frames-mode preview_video (default 40)."),
+        rsTemplate: z.string().optional().describe("Render Settings template name for aerender mode."),
+        omTemplate: z.string().optional().describe("Output Module template name for aerender mode."),
+        regions: z
+          .array(
+            z.object({
+              x: z.number(),
+              y: z.number(),
+              width: z.number().positive(),
+              height: z.number().positive(),
+              label: z.string().optional()
+            })
+          )
+          .optional()
+          .describe("1:1 crop regions for action=crop."),
+        stitch: z.boolean().optional().describe("Stitch multiple crops into one labeled sheet (default true)."),
+        points: z
+          .array(
+            z.object({
+              x: z.number(),
+              y: z.number()
+            })
+          )
+          .optional()
+          .describe("Pixel coordinates for action=sample_pixels."),
+        timeoutMs: z.number().int().positive().max(300000).optional().describe("Wait timeout in ms (default 60000)."),
+        thirdPartyPolicy: z
+          .enum(["aerender", "auto", "block", "bypass", "unsuppressed", "allow"])
+          .optional()
+          .describe(
+            "Handling of third-party effects in the render tree (default 'aerender'). Red Giant Universe hung AE in the GUI, so comps containing active Universe effects are rendered out-of-process with aerender (project must be saved); other third-party plugins (Deep Glow 2, BCC, Sapphire...) render in the GUI with dialog suppression lifted. 'auto' = same but blocks Universe instead of using aerender; 'block' refuses any third-party effect; 'bypass' switches Universe off for a GUI layout preview; 'unsuppressed' / 'allow' render everything in the GUI (may hang)."
+          )
+      }
+    },
+    wrapHandler(async (args) => {
+      const policy = args.thirdPartyPolicy || "aerender";
+      const state = { bypassed: [], engine: null, thirdParty: [], cache: new Map() };
+      try {
+        const res = await handleVisual(args, policy, state);
+        if (res && typeof res === "object") {
+          if (state.bypassed.length) res.thirdPartyBypassed = Array.from(new Set(state.bypassed));
+          if (state.engine) res.renderEngine = state.engine;
+          if (state.thirdParty.length) res.thirdPartyEffects = Array.from(new Set(state.thirdParty));
+        }
+        return res;
+      } finally {
+        if (state.bypassed.length) {
+          try {
+            await bridge.callOp("render_bypass_restore", {});
+          } catch {}
+        }
+      }
+    })
+  );
+
+  async function decideEngine(args, policy, state) {
+    if (state.engine) return state.engine;
+    state.engine = "gui";
+    if (policy === "aerender") {
+      const scan = await bridge.callOp("render_risk_scan", { comp: args.comp });
+      const active = (scan?.effects || []).filter((e) => e.enabled && e.layerEnabled && e.hazard);
+      if (active.length > 0) {
+        state.engine = "aerender";
+        state.thirdParty = active.map((e) => e.matchName);
+      }
+    }
+    return state.engine;
+  }
+
+  async function aerenderContext(args) {
+    const proj = await bridge.callOp("project_info", { limit: 1 });
+    if (!proj?.file) {
+      throw new Error("AERENDER_NEEDS_SAVED_PROJECT: Red Giant Universe effects must be rendered with aerender, which reads the .aep on disk. Save the project first (ae_project action='save'), or use thirdPartyPolicy='bypass' for a layout-only GUI preview.");
+    }
+    if (proj.dirty) {
+      throw new Error("AERENDER_NEEDS_SAVE: the comp contains Red Giant Universe effects, so frames are rendered by aerender from the .aep on disk, but the project has unsaved changes. Save first (ae_project action='save'), or use thirdPartyPolicy='bypass' for a layout-only GUI preview.");
+    }
+    const compMeta = await bridge.callOp("comp_time_get", { comp: args.comp });
+    return { projectPath: proj.file, compName: compMeta.name, frameRate: compMeta.frameRate || 30 };
+  }
+
+  // Render several frames in one aerender pass when the comp needs it; GUI comps are rendered lazily.
+  async function prefetchFrames(args, policy, state, times, flushTimeout) {
+    if ((await decideEngine(args, policy, state)) !== "aerender" || !times || times.length === 0) return;
+    const ctx = await aerenderContext(args);
+    const dir = path.join(defaultOutDir(), `aer_${crypto.randomBytes(4).toString("hex")}`);
+    const items = times.map((t, i) => ({ time: t, path: path.join(dir, `p_${String(i).padStart(3, "0")}.png`) }));
+    await renderFramesWithAerender({
+      aerenderPath: await findAerender(),
+      ffmpegPath: await findFfmpeg(),
+      ...ctx,
+      items,
+      timeoutMs: Math.max(args.timeoutMs || 0, 300000)
+    });
+    for (const it of items) state.cache.set(Number(it.time).toFixed(4), it.path);
+  }
+
+  async function renderFrame(args, policy, state, time, outPath, flushTimeout) {
+    const engine = await decideEngine(args, policy, state);
+    if (engine === "aerender") {
+      const key = Number(time || 0).toFixed(4);
+      if (!state.cache.has(key)) await prefetchFrames(args, policy, state, [time || 0], flushTimeout);
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      fs.copyFileSync(state.cache.get(key), outPath);
+      return { engine, time, path: outPath, sizeBytes: fs.statSync(outPath).size, thirdPartyEffects: state.thirdParty };
+    }
+    const guiPolicy = policy === "aerender" ? "auto" : policy;
+    const res = await bridge.callOp("render_frame", { comp: args.comp, time, path: outPath, thirdPartyPolicy: guiPolicy });
+    if (res?.bypassedEffects?.length) state.bypassed.push(...res.bypassedEffects);
+    const sizeBytes = await waitForFileStable(outPath, flushTimeout);
+    return { ...res, engine, sizeBytes };
+  }
+
+  async function handleVisual(args, policy, state) {
+      const slug = crypto.randomBytes(4).toString("hex");
+      const flushTimeout = args.timeoutMs || 60000;
+
+      if (args.action === "clipboard") {
+        const dest = args.outPath || path.join(defaultOutDir(), `clipboard_${slug}.png`);
+        return await getClipboardImagePath(dest);
+      }
+
+      if (args.action === "frame") {
+        const outPath = args.outPath || path.join(defaultOutDir(), `frame_${slug}.png`);
+        return await renderFrame(args, policy, state, args.time, outPath, flushTimeout);
+      }
+
+      if (args.action === "contact_sheet") {
+        let times = args.times;
+        if (!times || times.length === 0) {
+          const compInfo = await bridge.callOp("comp_time_get", { comp: args.comp });
+          const n = args.count || 4;
+          const dur = compInfo.duration || 10;
+          times = [];
+          for (let i = 0; i < n; i++) {
+            const frac = n === 1 ? 0 : i / (n - 1);
+            times.push(Number((dur * frac * 0.95).toFixed(3)));
+          }
+        }
+
+        await prefetchFrames(args, policy, state, times, flushTimeout);
+        const frames = [];
+        const tmpDir = path.join(defaultOutDir(), `sheet_${slug}`);
+        fs.mkdirSync(tmpDir, { recursive: true });
+
+        for (let i = 0; i < times.length; i++) {
+          const t = times[i];
+          const framePath = path.join(tmpDir, `t_${String(i).padStart(2, "0")}.png`);
+          await renderFrame(args, policy, state, t, framePath, flushTimeout);
+          frames.push({ path: framePath, time: t, label: `@ ${fmtSec(t)}` });
+        }
+
+        const outPath = args.outPath || path.join(defaultOutDir(), `contact_sheet_${slug}.png`);
+        const sheet = await buildContactSheet(frames, {
+          columns: args.columns || 2,
+          tileWidth: args.tileWidth || 720,
+          outPath
+        });
+        return {
+          ...sheet,
+          frames: frames.map((f) => ({ time: f.time, path: f.path }))
+        };
+      }
+
+      if (args.action === "onion_skin") {
+        let times = args.times;
+        if (!times || times.length === 0) {
+          const compInfo = await bridge.callOp("comp_time_get", { comp: args.comp });
+          const n = args.count || 5;
+          const st = args.startTime !== undefined ? args.startTime : 0;
+          const en = args.endTime !== undefined ? args.endTime : Math.min(compInfo.duration || 4, st + 2.0);
+          times = [];
+          for (let i = 0; i < n; i++) {
+            const frac = n === 1 ? 0 : i / (n - 1);
+            times.push(Number((st + (en - st) * frac).toFixed(3)));
+          }
+        }
+        await prefetchFrames(args, policy, state, times, flushTimeout);
+        const tmpDir = path.join(defaultOutDir(), `onion_${slug}`);
+        fs.mkdirSync(tmpDir, { recursive: true });
+        const items = [];
+        for (let i = 0; i < times.length; i++) {
+          const t = times[i];
+          const framePath = path.join(tmpDir, `o_${String(i).padStart(2, "0")}.png`);
+          await renderFrame(args, policy, state, t, framePath, flushTimeout);
+          items.push({ path: framePath, label: fmtSec(t) });
+        }
+        const outPath = args.outPath || path.join(defaultOutDir(), `onion_skin_${slug}.png`);
+        return await buildOnionSkin(items, {
+          outPath,
+          tint: args.tint !== false,
+          baseOpacity: args.baseOpacity || 0.22,
+          maxWidth: args.maxWidth || 1280
+        });
+      }
+
+      if (args.action === "alpha_view") {
+        let srcPath = args.imagePath;
+        if (!srcPath) {
+          srcPath = path.join(defaultOutDir(), `alphasrc_${slug}.png`);
+          await renderFrame(args, policy, state, args.time, srcPath, flushTimeout);
+        }
+        const outPath = args.outPath || path.join(defaultOutDir(), `alpha_view_${slug}.png`);
+        return await buildAlphaView(srcPath, {
+          outPath,
+          maxWidth: args.maxWidth || 960
+        });
+      }
+
+      if (args.action === "compare_ref") {
+        let refPath = args.referencePath;
+        if (args.fromClipboard || !refPath) {
+          const clip = await getClipboardImagePath(path.join(defaultOutDir(), `clipref_${slug}.png`));
+          if (clip?.hasImage && clip.path) {
+            refPath = clip.path;
+          }
+        }
+        if (!refPath) {
+          throw new Error("compare_ref requires 'referencePath' or clipboard image (fromClipboard: true)");
+        }
+        let curPath = args.imagePath;
+        if (!curPath) {
+          curPath = path.join(defaultOutDir(), `cur_${slug}.png`);
+          await renderFrame(args, policy, state, args.time, curPath, flushTimeout);
+        }
+        const outPath = args.outPath || path.join(defaultOutDir(), `compare_${slug}.png`);
+        return await buildRefComparison(curPath, refPath, {
+          outPath,
+          compareMode: args.compareMode || "side_by_side",
+          opacity: args.opacity !== undefined ? args.opacity : 0.5,
+          maxWidth: args.maxWidth || 960
+        });
+      }
+
+      if (args.action === "preview_video") {
+        const ffmpegPath = await findFfmpeg();
+        if (!ffmpegPath) throw new Error("ffmpeg binary not found; required for preview_video");
+        const outPath = args.outPath || path.join(defaultOutDir(), `preview_${slug}.mp4`);
+        const reqMode = args.previewMode || "auto";
+
+        if (reqMode === "aerender") {
+          const proj = await bridge.callOp("project_info", {});
+          if (!proj?.file) {
+            throw new Error("aerender mode requires a saved .aep project file on disk (save project first or use previewMode='frames')");
+          }
+          const compMeta = await bridge.callOp("comp_time_get", { comp: args.comp });
+          const fpsComp = compMeta.frameRate || 30;
+          const stSec = args.startTime !== undefined ? args.startTime : 0;
+          const enSec = args.endTime !== undefined ? args.endTime : (compMeta.duration || 4);
+          const aerenderPath = await findAerender();
+          return await buildPreviewVideo({
+            ffmpegPath,
+            aerenderPath,
+            mode: "aerender",
+            projectPath: proj.file,
+            compName: compMeta.name,
+            startFrame: Math.max(0, Math.round(stSec * fpsComp)),
+            endFrame: Math.max(1, Math.round(enSec * fpsComp)),
+            rsTemplate: args.rsTemplate,
+            omTemplate: args.omTemplate,
+            width: args.maxWidth || 960,
+            outPath,
+            timeoutMs: args.timeoutMs || 180000
+          });
+        }
+
+        const compMeta = await bridge.callOp("comp_time_get", { comp: args.comp });
+        const stSec = args.startTime !== undefined ? args.startTime : 0;
+        const enSec = args.endTime !== undefined ? args.endTime : (compMeta.duration || 4);
+        const span = Math.max(0.2, enSec - stSec);
+        const fps = args.fps || 8;
+        const cap = args.maxFrames || 40;
+        const frameCount = Math.max(2, Math.min(cap, Math.round(span * fps) + 1));
+
+        const tmpDir = path.join(defaultOutDir(), `vidframes_${slug}`);
+        fs.mkdirSync(tmpDir, { recursive: true });
+        const vidTimes = [];
+        for (let i = 0; i < frameCount; i++) {
+          vidTimes.push(Number((stSec + span * (frameCount === 1 ? 0 : i / (frameCount - 1))).toFixed(3)));
+        }
+        await prefetchFrames(args, policy, state, vidTimes, flushTimeout);
+        for (let i = 0; i < frameCount; i++) {
+          const t = vidTimes[i];
+          const frameFile = path.join(tmpDir, `f_${String(i + 1).padStart(4, "0")}.png`);
+          await renderFrame(args, policy, state, t, frameFile, flushTimeout);
+        }
+
+        const res = await buildPreviewVideo({
+          ffmpegPath,
+          mode: "frames",
+          framePattern: path.join(tmpDir, "f_%04d.png"),
+          fps,
+          width: args.maxWidth || 960,
+          outPath,
+          timeoutMs: args.timeoutMs || 120000
+        });
+        return { ...res, frameCount, startTime: stSec, endTime: enSec, comp: compMeta.name };
+      }
+
+      if (args.action === "crop") {
+        let srcPath = args.imagePath;
+        if (!srcPath) {
+          srcPath = path.join(defaultOutDir(), `src_${slug}.png`);
+          await renderFrame(args, policy, state, args.time, srcPath, flushTimeout);
+        }
+        const outPath = args.outPath || path.join(defaultOutDir(), `crops_${slug}.png`);
+        return await buildCrops(srcPath, args.regions, {
+          outPath,
+          stitch: args.stitch !== false
+        });
+      }
+
+      if (args.action === "sample_pixels") {
+        let srcPath = args.imagePath;
+        if (!srcPath) {
+          srcPath = path.join(defaultOutDir(), `sample_${slug}.png`);
+          await renderFrame(args, policy, state, args.time, srcPath, flushTimeout);
+        }
+        return await samplePixels(srcPath, args.points);
+      }
+
+      throw new Error(`Unsupported ae_render_visual action: ${args.action}`);
+  }
+}
