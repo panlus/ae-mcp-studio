@@ -52,7 +52,7 @@ ae-mcp-studio/
 │  ├─ CSXS/manifest.xml          # com.aemcp.studio，面板名 AE MCP Studio，AE 22.0+
 │  ├─ index.html                 # 极简深色面板 UI
 │  ├─ panel.js                   # Loopback HTTP 服务 + 串行队列 + Token 鉴权 (零第三方依赖)
-│  ├─ lib/CSInterface.js         # Adobe 官方库 (Apache-2.0)
+│  ├─ lib/CSInterface.js         # Adobe 官方库 (Adobe CEP-Resources 许可)
 │  └─ jsx/                       # 严格 ES3 模块化 ExtendScript
 │     ├─ vendor/json2.js         # Public Domain JSON 序列化
 │     ├─ host.jsx                # 入口加载器 + 统一 JSON/Undo/弹窗/错误信封

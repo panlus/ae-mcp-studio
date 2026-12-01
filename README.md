@@ -103,7 +103,12 @@ JSX changes hot-reload from the panel (**Reload JSX**) or via `ae_project(action
 
 ## Acknowledgements
 
-Built by Panlus Jing with AI pair-programming. The design was informed by studying the open-source After Effects automation / MCP community, e.g. [Dakkshin/after-effects-mcp](https://github.com/Dakkshin/after-effects-mcp) and its forks and [kumoproductions/mcp-aftereffects](https://github.com/kumoproductions/mcp-aftereffects). Bundled third-party files: Adobe `CSInterface.js` (CEP resources) and Douglas Crockford's public-domain `json2.js`. If you recognise code adapted from your project without credit, please open an issue and it will be attributed or replaced.
+Created by Panlus Jing with AI pair-programming. Architecture and agent-workflow design were informed by studying the open-source MCP and After Effects automation community, including [Dakkshin/after-effects-mcp](https://github.com/Dakkshin/after-effects-mcp), [kumoproductions/mcp-aftereffects](https://github.com/kumoproductions/mcp-aftereffects), [Engine-Room-Games/after-effects-mcp](https://github.com/Engine-Room-Games/after-effects-mcp), and [figma/mcp-server-guide](https://github.com/figma/mcp-server-guide).
+
+### Third-party notices
+- [`cep/lib/CSInterface.js`](cep/lib/CSInterface.js) — Adobe [CEP-Resources](https://github.com/Adobe-CEP/CEP-Resources) (distributed under the Adobe license notice in its file header).
+- [`cep/jsx/vendor/json2.js`](cep/jsx/vendor/json2.js) — Douglas Crockford (Public Domain).
+- Core Node dependencies: `@modelcontextprotocol/sdk`, `zod`, `sharp`, `fft.js`, `music-tempo`, `srt-parser-2`.
 
 ## License
 
