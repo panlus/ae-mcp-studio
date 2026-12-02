@@ -1,6 +1,8 @@
 # After Effects MCP Studio 使用指南
 
-> 适用版本 v0.3.2 本地候选（未发布；本次未运行 AE）｜历史实测环境：Windows 11 + After Effects 2025–2027｜macOS 尚未实机验证
+[中文 README](../README.zh-CN.md) | [English README](../README.md)
+
+> 适用版本 v0.3.2｜实测环境：Windows 11 + After Effects 2025–2027（v0.3.2 已在 AE 2027 隔离无界面环境复测属性解析与关键帧核心链路）｜macOS 尚未实机验证
 
 这个工具让 AI 助手（Claude、Gemini、Codex 或任何支持 MCP 的客户端）直接操作你正在使用的 After Effects：建合成、做动画、写表达式、按音乐卡点、调用本地素材包，并且**自己出图检查结果**。
 
@@ -19,6 +21,7 @@
 git clone https://github.com/panlus/ae-mcp-studio.git
 cd ae-mcp-studio
 npm install
+# 请先按 ../THIRD_PARTY_NOTICES.md 从 Adobe 官方获取并校验 cep/lib/CSInterface.js：
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
 安装脚本会做三件事：

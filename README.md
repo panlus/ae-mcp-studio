@@ -1,5 +1,7 @@
 # After Effects MCP Studio
 
+English | [简体中文](README.zh-CN.md)
+
 **Let an AI agent drive Adobe After Effects — with eyes and ears.**
 An MCP server + CEP panel for professional motion design: build comps, animate, wire expressions, sync to music, pull from your asset packs, and *look at the result* (contact sheets, onion skins, reference diffs, aerender previews) before calling it done.
 
@@ -9,13 +11,13 @@ An MCP server + CEP panel for professional motion design: build comps, animate, 
 >
 > ![contact sheet](docs/media/contact-sheet.jpg)
 
-**Status:** v0.3.2 · Historical host testing: Windows 11 + After Effects 2025–2027 · macOS code paths written but **not yet verified on hardware** · MIT
+**Status:** v0.3.2 · Windows 11 + After Effects 2025–2027 (v0.3.2 property addressing & keyframe fixes verified on AE 2027 `27.0x78`) · macOS code paths written but **not yet verified on hardware** · MIT
 
 📖 **使用指南（中文）：[docs/GUIDE.zh-CN.md](docs/GUIDE.zh-CN.md)**
 
 ---
 
-0.3.2 consolidates queue/keyframe/render fixes, contract tests and Skill alignment, replaces property path resolution independently, and corrects licensing. No creative tools were added. See [CHANGELOG](CHANGELOG.md) and [property addressing](docs/PROPERTY-PATHS.md). This release was validated offline; earlier host results are not a new AE run.
+0.3.2 consolidates queue/keyframe/render fixes, contract tests and Skill alignment, replaces property path resolution independently, and corrects licensing. No creative tools were added. See [CHANGELOG](CHANGELOG.md) and [property addressing](docs/PROPERTY-PATHS.md). Post-release checks verified the offline suite and ran an isolated headless AE 2027 (`27.0x78`) probe covering property addressing and keyframe fixes.
 
 ## Why another AE MCP?
 
@@ -109,7 +111,7 @@ JSX changes hot-reload from the panel (**Reload JSX**) or via `ae_project(action
 Created by Panlus Jing with AI pair-programming. Architecture and agent-workflow design were informed by studying the open-source MCP and After Effects automation community, including [Dakkshin/after-effects-mcp](https://github.com/Dakkshin/after-effects-mcp), [kumoproductions/mcp-aftereffects](https://github.com/kumoproductions/mcp-aftereffects), [Engine-Room-Games/after-effects-mcp](https://github.com/Engine-Room-Games/after-effects-mcp), and [figma/mcp-server-guide](https://github.com/figma/mcp-server-guide).
 
 ### Third-party notices
-- [`cep/lib/CSInterface.js`](cep/lib/CSInterface.js) — Adobe [CEP-Resources](https://github.com/Adobe-CEP/CEP-Resources) (distributed under the Adobe license notice in its file header).
+- `cep/lib/CSInterface.js` — local prerequisite obtained directly from Adobe [CEP-Resources](https://github.com/Adobe-CEP/CEP-Resources) under Adobe's terms (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 - [`cep/jsx/vendor/json2.js`](cep/jsx/vendor/json2.js) — Douglas Crockford (Public Domain).
 - Core Node dependencies: `@modelcontextprotocol/sdk`, `zod`, `sharp`, `fft.js`, `music-tempo`, `srt-parser-2`.
 
