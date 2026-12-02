@@ -33,7 +33,7 @@ import { registerLibraryTool } from "./tools/library.mjs";
 import { registerPresetTool } from "./tools/preset.mjs";
 
 export const STUDIO_INSTRUCTIONS = [
-  "You are operating After Effects through AE MCP Studio (ae-mcp-studio v0.3.1).",
+  "You are operating After Effects through AE MCP Studio (ae-mcp-studio v0.3.2).",
   "1. Editability first: NEVER bake dense per-frame keyframes unless explicitly requested; use ae_keyframe with Cubic-Bezier curves/presets or clean expressions, and organize/color-label layers cleanly.",
   "2. Inspect before mutating: call ae_status, ae_comp(info), ae_shape(inspect), or ae_effect(list/probe_enum) before guessing matchNames or plugin enum values. Bound large reads first.",
   "3. Stateless stable addressing: always pass explicit 'comp' and '@id:<layerId>' across calls; never assume the user kept the active comp or layer indices unchanged.",
@@ -47,7 +47,7 @@ export function createStudioMcpServer(bridge = defaultBridge) {
   const server = new McpServer(
     {
       name: "ae-mcp-studio",
-      version: "0.3.1"
+      version: "0.3.2"
     },
     {
       instructions: STUDIO_INSTRUCTIONS
@@ -104,7 +104,8 @@ async function startStdio() {
   console.error("[ae-mcp-studio] MCP stdio server ready");
 }
 
-async function startHttp(host, port) {
+// Pure construction boundary: tests provide a bridge and own listen/close themselves.
+export function createStudioHttpServer(bridge = defaultBridge) {
   const transports = new Map();
 
   const httpServer = http.createServer(async (req, res) => {
@@ -119,7 +120,7 @@ async function startHttp(host, port) {
     let transport = sessionId && transports.get(sessionId);
 
     if (!transport && req.method === "POST") {
-      const server = createStudioMcpServer();
+      const server = createStudioMcpServer(bridge);
       transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (sid) => {
@@ -149,6 +150,11 @@ async function startHttp(host, port) {
     }
   });
 
+  return httpServer;
+}
+
+async function startHttp(host, port) {
+  const httpServer = createStudioHttpServer();
   httpServer.listen(port, host, () => {
     console.error(`[ae-mcp-studio] MCP Streamable HTTP server listening at http://${host}:${port}/mcp`);
   });

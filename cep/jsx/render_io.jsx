@@ -86,20 +86,33 @@ AEMCP_STUDIO.registerOp("render_risk_scan", function (args) {
         effects: hits, pendingBypassRestore: AEMCP_STUDIO.renderBypass.length };
 }, true);
 
-AEMCP_STUDIO.registerOp("render_bypass_restore", function () {
-    var restored = 0, failed = [];
+AEMCP_STUDIO.restoreRenderBypass = function (requestId) {
+    var restored = 0, failed = [], pending = [];
     var list = AEMCP_STUDIO.renderBypass;
     for (var i = 0; i < list.length; i++) {
+        if (requestId !== undefined && list[i].requestId !== requestId) {
+            pending.push(list[i]);
+            continue;
+        }
         try {
-            var lyr = AEMCP_STUDIO.layerFromHit(list[i]);
-            lyr.property("ADBE Effect Parade").property(list[i].effectIndex).enabled = true;
+            var eff = list[i].effectRef;
+            if (!eff || eff.matchName !== list[i].matchName || eff.name !== list[i].effect) {
+                throw new Error("Original effect reference unavailable or changed; refusing index-based restore");
+            }
+            eff.enabled = list[i].enabled;
+            if (!!eff.enabled !== list[i].enabled) throw new Error("Effect switch did not restore");
             restored++;
         } catch (e) {
+            pending.push(list[i]);
             failed.push(list[i].layer + " > " + list[i].effect + ": " + e.toString());
         }
     }
-    AEMCP_STUDIO.renderBypass = [];
-    return { restored: restored, failed: failed };
+    AEMCP_STUDIO.renderBypass = pending;
+    return { restored: restored, failed: failed, pendingBypassRestore: pending.length };
+};
+
+AEMCP_STUDIO.registerOp("render_bypass_restore", function (args) {
+    return AEMCP_STUDIO.restoreRenderBypass(args ? args.requestId : undefined);
 }, true); /* no undo group: bypass itself is not undoable either */
 
 AEMCP_STUDIO.registerOp("render_frame", function (args) {
@@ -110,6 +123,8 @@ AEMCP_STUDIO.registerOp("render_frame", function (args) {
     var policy = String(args.thirdPartyPolicy || "auto");
     var activeThirdParty = 0;
     var bypassed = [];
+    var prevTime = comp.time;
+    try {
     if (policy !== "allow") {
         var hits = AEMCP_STUDIO.scanThirdPartyEffects(comp, 200);
         var active = [];
@@ -140,8 +155,13 @@ AEMCP_STUDIO.registerOp("render_frame", function (args) {
             active = hazards; /* only hazard plugins need to be switched off; others render fine */
             for (var b = 0; b < active.length; b++) {
                 var lyrB = AEMCP_STUDIO.layerFromHit(active[b]);
-                lyrB.property("ADBE Effect Parade").property(active[b].effectIndex).enabled = false;
+                var effB = lyrB.property("ADBE Effect Parade").property(active[b].effectIndex);
+                active[b].effectRef = effB;
+                active[b].enabled = !!effB.enabled;
+                active[b].requestId = args.requestId;
+                /* Record before writing: a native setter can change state and then throw. */
                 AEMCP_STUDIO.renderBypass.push(active[b]);
+                effB.enabled = false;
                 bypassed.push(active[b].matchName);
             }
         }
@@ -149,19 +169,29 @@ AEMCP_STUDIO.registerOp("render_frame", function (args) {
 
     var outFile = AEMCP_STUDIO.ensureParentFolder(args.path);
     var t = (args.time !== undefined && args.time !== null) ? Number(args.time) : comp.time;
-    if (t < 0) t = 0;
-    if (t > comp.duration) t = comp.duration;
+    if (!isFinite(t)) throw new Error("Invalid frame time");
+    /* API seconds are comp-relative; displayStartTime is only a display/CLI offset. */
+    var fd = comp.frameDuration || (1 / comp.frameRate);
+    var lastFrame = Math.max(0, Math.ceil(comp.duration / fd - 1e-7) - 1);
+    t = Math.max(0, Math.min(lastFrame, Math.floor(t / fd + 1e-7))) * fd;
 
-    var prevTime = comp.time;
     var ok;
     var liftMode = (policy === "unsuppressed" || policy === "auto" || policy === "bypass");
     var lifted = (liftMode && activeThirdParty > 0 && AEMCP_STUDIO.dialogsSuppressed);
-    try {
         if (liftMode && activeThirdParty > 0) {
             ok = AEMCP_STUDIO.withDialogsUnsuppressed(function () { return comp.saveFrameToPng(t, outFile); });
         } else {
             ok = comp.saveFrameToPng(t, outFile);
         }
+        if (ok === false) throw new Error("saveFrameToPng returned false");
+    } catch (eRender) {
+        if (policy === "bypass") {
+            var recovery = AEMCP_STUDIO.restoreRenderBypass(args.requestId);
+            if (recovery.failed.length) {
+                throw new Error(eRender.toString() + "; BYPASS_RESTORE_FAILED: " + recovery.failed.join("; "));
+            }
+        }
+        throw eRender;
     } finally {
         if (args.restoreTime !== false && Math.abs(comp.time - prevTime) > 1e-6) {
             try { comp.time = prevTime; } catch (eRestore) {}

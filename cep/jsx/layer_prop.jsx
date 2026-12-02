@@ -36,7 +36,6 @@ AEMCP_STUDIO.easeDimsForProp = function (prop) {
     var pvt = prop.propertyValueType;
     if (pvt === PropertyValueType.TwoD) return 2;
     if (pvt === PropertyValueType.ThreeD) return 3;
-    if (pvt === PropertyValueType.COLOR) return 4;
     return 1;
 };
 
@@ -45,7 +44,7 @@ AEMCP_STUDIO.isSpatialProp = function (prop) {
     return (pvt === PropertyValueType.TwoD_SPATIAL || pvt === PropertyValueType.ThreeD_SPATIAL);
 };
 
-AEMCP_STUDIO.bezierToEaseArrays = function (prop, v0, v1, dt, bezierSpec) {
+AEMCP_STUDIO.resolveBezierSpec = function (bezierSpec) {
     var curve = bezierSpec;
     if (typeof curve === "string") {
         curve = AEMCP_STUDIO.BEZIER_PRESETS[curve];
@@ -54,6 +53,16 @@ AEMCP_STUDIO.bezierToEaseArrays = function (prop, v0, v1, dt, bezierSpec) {
     if (!AEMCP_STUDIO.isArray(curve) || curve.length !== 4) {
         throw new Error("Bezier must be a preset name or [x1, y1, x2, y2]");
     }
+    var i;
+    for (i = 0; i < 4; i++) {
+        if (typeof curve[i] !== "number" || !isFinite(curve[i])) throw new Error("Bezier coordinates must be finite numbers");
+    }
+    return curve;
+};
+
+AEMCP_STUDIO.bezierToEaseArrays = function (prop, v0, v1, dt, bezierSpec) {
+    if (!(dt > 0) || !isFinite(dt)) throw new Error("Bezier requires a finite positive duration");
+    var curve = AEMCP_STUDIO.resolveBezierSpec(bezierSpec);
     var x1 = AEMCP_STUDIO.clamp(Number(curve[0]), 0, 1);
     var y1 = Number(curve[1]);
     var x2 = AEMCP_STUDIO.clamp(Number(curve[2]), 0, 1);
@@ -61,8 +70,12 @@ AEMCP_STUDIO.bezierToEaseArrays = function (prop, v0, v1, dt, bezierSpec) {
 
     var outInf = AEMCP_STUDIO.clamp(x1 * 100, 0.1, 100);
     var inInf = AEMCP_STUDIO.clamp((1 - x2) * 100, 0.1, 100);
-    var slopeOut = (x1 > 0.001) ? (y1 / x1) : 0;
-    var slopeIn = ((1 - x2) > 0.001) ? ((1 - y2) / (1 - x2)) : 0;
+    // Coincident endpoint handles use the next control point's tangent.
+    // Vertical handles are approximated at AE's minimum 0.1% influence.
+    var slopeOut = y1 / Math.max(x1, 0.001);
+    var slopeIn = (1 - y2) / Math.max(1 - x2, 0.001);
+    if (x1 === 0 && y1 === 0) slopeOut = (x2 === 0 && y2 === 0) ? 1 : y2 / Math.max(x2, 0.001);
+    if (x2 === 1 && y2 === 1) slopeIn = (x1 === 1 && y1 === 1) ? 1 : (1 - y1) / Math.max(1 - x1, 0.001);
 
     var dims = AEMCP_STUDIO.easeDimsForProp(prop);
     var isSpatial = AEMCP_STUDIO.isSpatialProp(prop);
@@ -88,6 +101,7 @@ AEMCP_STUDIO.bezierToEaseArrays = function (prop, v0, v1, dt, bezierSpec) {
             sumSq += diff * diff;
         }
         var avgSp = Math.sqrt(sumSq) / dt;
+        if (prop.propertyValueType === PropertyValueType.COLOR) avgSp *= 255;
         outArr.push(new KeyframeEase(avgSp * slopeOut, outInf));
         inArr.push(new KeyframeEase(avgSp * slopeIn, inInf));
         return { outArr: outArr, inArr: inArr };
@@ -751,13 +765,19 @@ AEMCP_STUDIO.registerOp("keyframe_get", function (args) {
 }, true);
 
 AEMCP_STUDIO.applyEasePairBetweenKeys = function (prop, kStart, kEnd, bezierSpec) {
+    var curve = AEMCP_STUDIO.resolveBezierSpec(bezierSpec);
     var t0 = prop.keyTime(kStart);
     var t1 = prop.keyTime(kEnd);
     var dt = t1 - t0;
     if (!(dt > 0)) return;
+    if (AEMCP_STUDIO.clamp(curve[0], 0, 1) === curve[1] && AEMCP_STUDIO.clamp(curve[2], 0, 1) === curve[3]) {
+        prop.setInterpolationTypeAtKey(kStart, prop.keyInInterpolationType(kStart), KeyframeInterpolationType.LINEAR);
+        prop.setInterpolationTypeAtKey(kEnd, KeyframeInterpolationType.LINEAR, prop.keyOutInterpolationType(kEnd));
+        return;
+    }
     var v0 = prop.keyValue(kStart);
     var v1 = prop.keyValue(kEnd);
-    var pair = AEMCP_STUDIO.bezierToEaseArrays(prop, v0, v1, dt, bezierSpec);
+    var pair = AEMCP_STUDIO.bezierToEaseArrays(prop, v0, v1, dt, curve);
 
     prop.setInterpolationTypeAtKey(kStart, prop.keyInInterpolationType(kStart), KeyframeInterpolationType.BEZIER);
     prop.setInterpolationTypeAtKey(kEnd, KeyframeInterpolationType.BEZIER, prop.keyOutInterpolationType(kEnd));
@@ -778,14 +798,40 @@ AEMCP_STUDIO.registerOp("keyframe_set", function (args) {
     if (!AEMCP_STUDIO.isArray(args.keys) || args.keys.length === 0) {
         throw new Error("keyframe_set requires non-empty 'keys' array");
     }
+    var sorted = args.keys.slice(0);
+    var baseBez = args.bezier || args.preset || null;
+    if (baseBez) AEMCP_STUDIO.resolveBezierSpec(baseBez);
+    var i, item, kIdx, j;
+    var pvt = prop.propertyValueType;
+    var valueDims = 0;
+    if (pvt === PropertyValueType.OneD) valueDims = 1;
+    else if (pvt === PropertyValueType.TwoD || pvt === PropertyValueType.TwoD_SPATIAL) valueDims = 2;
+    else if (pvt === PropertyValueType.ThreeD || pvt === PropertyValueType.ThreeD_SPATIAL) valueDims = 3;
+    else if (pvt === PropertyValueType.COLOR) valueDims = 4;
+    // AE can expose 2D transforms as ThreeD; COLOR accepts RGB or RGBA.
+    // Pass legal input through unchanged and let the host supply native defaults.
+    var minValueDims = valueDims > 2 ? valueDims - 1 : valueDims;
+    // Validate the entire input before the default replace removes any keys.
+    // Other native value types (Shape, TextDocument, etc.) remain host-defined.
+    for (i = 0; i < sorted.length; i++) {
+        item = sorted[i];
+        if (!item || item.t === undefined || item.t === null || !isFinite(Number(item.t))) throw new Error("Key time must be finite");
+        if (item.v === undefined || item.v === null) throw new Error("Key value is required");
+        if (valueDims === 1) {
+            if (typeof item.v !== "number" || !isFinite(item.v)) throw new Error("Key value must be a finite number");
+        } else if (valueDims > 1) {
+            if (!AEMCP_STUDIO.isArray(item.v) || item.v.length < minValueDims || item.v.length > valueDims) throw new Error("Key value must have " + minValueDims + " to " + valueDims + " components");
+            for (j = 0; j < item.v.length; j++) {
+                if (typeof item.v[j] !== "number" || !isFinite(item.v[j])) throw new Error("Key value components must be finite numbers");
+            }
+        }
+        if (item.bezier) AEMCP_STUDIO.resolveBezierSpec(item.bezier);
+    }
+    sorted.sort(function (a, b) { return Number(a.t) - Number(b.t); });
+
     if (args.clearExisting !== false) {
         while (prop.numKeys > 0) prop.removeKey(1);
     }
-
-    var sorted = args.keys.slice(0);
-    sorted.sort(function (a, b) { return Number(a.t) - Number(b.t); });
-
-    var i, item, kIdx;
     var keyIndices = [];
     for (i = 0; i < sorted.length; i++) {
         item = sorted[i];
@@ -808,7 +854,6 @@ AEMCP_STUDIO.registerOp("keyframe_set", function (args) {
     }
 
     /* Apply segment-level bezier / preset (top-level or per-key sorted[i].bezier) */
-    var baseBez = args.bezier || args.preset || null;
     var hasPerKeyBezier = false;
     for (i = 0; i < sorted.length - 1; i++) {
         if (sorted[i].bezier) {
@@ -842,19 +887,27 @@ AEMCP_STUDIO.registerOp("keyframe_ease", function (args) {
     if (prop.numKeys === 0) throw new Error("Property has no keyframes");
 
     var i;
-    if (args.bezier || args.preset) {
-        var bez = args.bezier || args.preset;
-        for (i = 1; i < prop.numKeys; i++) {
-            AEMCP_STUDIO.applyEasePairBetweenKeys(prop, i, i + 1, bez);
+    var indices = AEMCP_STUDIO.isArray(args.keyIndices) ? args.keyIndices : null;
+    var kList = [];
+    var selected = {};
+    if (indices) {
+        for (i = 0; i < indices.length; i++) {
+            var index = Number(indices[i]);
+            if (!isFinite(index) || index % 1 !== 0 || index < 1 || index > prop.numKeys) throw new Error("Invalid key index: " + indices[i]);
+            kList.push(index);
+            selected[index] = true;
         }
     } else {
-        var indices = AEMCP_STUDIO.isArray(args.keyIndices) ? args.keyIndices : null;
-        var kList = [];
-        if (indices) {
-            for (i = 0; i < indices.length; i++) kList.push(Number(indices[i]));
-        } else {
-            for (i = 1; i <= prop.numKeys; i++) kList.push(i);
+        for (i = 1; i <= prop.numKeys; i++) kList.push(i);
+    }
+    if (args.bezier || args.preset) {
+        var bez = AEMCP_STUDIO.resolveBezierSpec(args.bezier || args.preset);
+        for (i = 1; i < prop.numKeys; i++) {
+            if (!indices || (selected[i] && selected[i + 1])) {
+                AEMCP_STUDIO.applyEasePairBetweenKeys(prop, i, i + 1, bez);
+            }
         }
+    } else {
         var itp = args.interpolation ? AEMCP_STUDIO.parseInterp(args.interpolation) : KeyframeInterpolationType.BEZIER;
         var inEase = args.inEase ? AEMCP_STUDIO.normalizeEaseList(prop, args.inEase) : null;
         var outEase = args.outEase ? AEMCP_STUDIO.normalizeEaseList(prop, args.outEase) : null;
@@ -935,21 +988,37 @@ AEMCP_STUDIO.registerOp("keyframe_copy", function (args) {
     var dstProp = AEMCP_STUDIO.resolveProperty(dstLyr, args.toProperty || args.property);
 
     if (srcProp.numKeys === 0) throw new Error("Source property has no keyframes");
+    var baseT = srcProp.keyTime(1);
+    var shift = (args.offset !== undefined && args.offset !== null) ? (Number(args.offset) - baseT) : 0;
+    if (!isFinite(shift)) throw new Error("Copy offset must be finite");
+    // ExtendScript may return distinct wrappers for the same native Property.
+    if (srcProp == dstProp && shift === 0) return { copiedKeys: srcProp.numKeys, targetNumKeys: dstProp.numKeys };
+    var snap = [];
+    var k, nk, rec;
+    // Snapshot before either clearing or inserting: source and target may alias.
+    for (k = 1; k <= srcProp.numKeys; k++) {
+        rec = { t: srcProp.keyTime(k) + shift, v: srcProp.keyValue(k) };
+        try {
+            rec.inI = srcProp.keyInInterpolationType(k);
+            rec.outI = srcProp.keyOutInterpolationType(k);
+            rec.inE = srcProp.keyInTemporalEase(k);
+            rec.outE = srcProp.keyOutTemporalEase(k);
+        } catch (eReadEase) {}
+        snap.push(rec);
+    }
     if (args.clearExisting !== false) {
         while (dstProp.numKeys > 0) dstProp.removeKey(1);
     }
-    var baseT = srcProp.keyTime(1);
-    var shift = (args.offset !== undefined && args.offset !== null) ? (Number(args.offset) - baseT) : 0;
-    var k, nk;
-    for (k = 1; k <= srcProp.numKeys; k++) {
-        nk = dstProp.addKey(srcProp.keyTime(k) + shift);
-        dstProp.setValueAtKey(nk, srcProp.keyValue(k));
+    for (k = 0; k < snap.length; k++) {
+        rec = snap[k];
+        nk = dstProp.addKey(rec.t);
+        dstProp.setValueAtKey(nk, rec.v);
         try {
-            dstProp.setInterpolationTypeAtKey(nk, srcProp.keyInInterpolationType(k), srcProp.keyOutInterpolationType(k));
-            dstProp.setTemporalEaseAtKey(nk, srcProp.keyInTemporalEase(k), srcProp.keyOutTemporalEase(k));
+            dstProp.setInterpolationTypeAtKey(nk, rec.inI, rec.outI);
+            dstProp.setTemporalEaseAtKey(nk, rec.inE, rec.outE);
         } catch (eCopyEase) {}
     }
-    return { copiedKeys: srcProp.numKeys, targetNumKeys: dstProp.numKeys };
+    return { copiedKeys: snap.length, targetNumKeys: dstProp.numKeys };
 }, false);
 
 AEMCP_STUDIO.registerOp("keyframe_offset", function (args) {
@@ -957,6 +1026,8 @@ AEMCP_STUDIO.registerOp("keyframe_offset", function (args) {
     var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
     var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
     var delta = Number(args.delta || 0);
+    if (!isFinite(delta)) throw new Error("Keyframe delta must be finite");
+    if (delta === 0) return { shiftedKeys: 0, delta: 0 };
     var snap = [];
     var k, nk;
     for (k = 1; k <= prop.numKeys; k++) {

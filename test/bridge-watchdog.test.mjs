@@ -1,3 +1,4 @@
+import "./support/isolation.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
@@ -5,12 +6,14 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createBridgeClient, DialogBlockedError } from "../server/bridge-client.mjs";
+import { loopbackFetch } from "./support/loopback-fetch.mjs";
 
 test("bridge-client verifies token auth, callOp, and 4s-style dialog watchdog abort", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ae-studio-bridge-test-"));
   const bridgeFile = path.join(tmpDir, "bridge.json");
   const token = "test-secret-token";
   let server = null;
+  const timers = new Set();
 
   try {
     server = http.createServer((req, res) => {
@@ -33,12 +36,13 @@ test("bridge-client verifies token auth, callOp, and 4s-style dialog watchdog ab
           res.end(JSON.stringify({ ok: true, data: { ping: "pong" }, ms: 3 }));
         } else if (body.op === "slow_blocked") {
           // Intentionally hang longer than watchdog so dialog detector triggers
-          setTimeout(() => {
+          const timer = setTimeout(() => {
             if (!res.writableEnded) {
               res.writeHead(200, { "Content-Type": "application/json" });
               res.end(JSON.stringify({ ok: true, data: {} }));
             }
           }, 5000);
+          timers.add(timer);
         }
       });
     });
@@ -53,6 +57,7 @@ test("bridge-client verifies token auth, callOp, and 4s-style dialog watchdog ab
 
     const client = createBridgeClient({
       bridgeFile,
+      fetchImpl: loopbackFetch,
       watchdogDelayMs: 60,
       watchdogIntervalMs: 60,
       detectDialogs: async () => ({
@@ -78,7 +83,11 @@ test("bridge-client verifies token auth, callOp, and 4s-style dialog watchdog ab
       }
     );
   } finally {
-    if (server) await new Promise((r) => server.close(r));
+    for (const timer of timers) clearTimeout(timer);
+    if (server) {
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+    }
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

@@ -1,3 +1,4 @@
+import { permitNode, tempRoot } from "./support/isolation.mjs";
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
@@ -7,18 +8,21 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-test("MCP stdio server completes handshake, exposes v0.3.1 instructions and all 26 tools", async () => {
+test("MCP stdio server completes handshake, exposes v0.3.2 instructions and all 26 tools", async () => {
+  const args = [path.join(REPO_ROOT, "test", "support", "stdio-host.mjs")];
+  permitNode(args);
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [path.join(REPO_ROOT, "server", "index.mjs")],
+    args,
+    env: { WP00_PARENT_TEMP: tempRoot },
     cwd: REPO_ROOT
   });
-  const client = new Client({ name: "ae-mcp-studio-test-client", version: "0.3.1" });
+  const client = new Client({ name: "ae-mcp-studio-test-client", version: "0.3.2" });
 
   try {
     await client.connect(transport);
     const instructions = client.getInstructions();
-    assert.ok(instructions && instructions.includes("v0.3.1"), "Expected v0.3.1 instructions");
+    assert.ok(instructions && instructions.includes("v0.3.2"), "Expected v0.3.2 instructions");
     assert.ok(instructions.includes("Editability first"), "Expected engineering instructions");
     assert.ok(instructions.includes("hybrid_precomp"), "Expected hybrid 3D precomp rule");
 
@@ -52,6 +56,12 @@ test("MCP stdio server completes handshake, exposes v0.3.1 instructions and all 
       "ae_status",
       "ae_text"
     ]);
+    const result = await client.callTool({ name: "ae_comp", arguments: { action: "time_set", comp: "@id:11", time: 2.5 } });
+    assert.deepEqual(JSON.parse(result.content[0].text), { fixture: true, op: "comp_time_set", args: { comp: "@id:11", time: 2.5 }, sequence: 1 });
+    const invalid = await client.callTool({ name: "ae_comp", arguments: { action: "time_set", time: -1 } });
+    assert.equal(invalid.isError, true);
+    const after = await client.callTool({ name: "ae_comp", arguments: { action: "info", comp: "@id:11" } });
+    assert.equal(JSON.parse(after.content[0].text).sequence, 2, "Invalid schema must never reach bridge");
   } finally {
     await client.close();
   }

@@ -8,7 +8,7 @@
   var path = require("path");
   var crypto = require("crypto");
 
-  var VERSION = "0.3.1";
+  var VERSION = "0.3.2";
   var PLUGIN_ID = "ae-mcp-studio";
   var PORTS = [47921, 47922, 47923, 47924, 47925];
   var BRIDGE_FILE = path.join(os.tmpdir(), "ae-mcp-studio-bridge.json");
@@ -155,12 +155,18 @@
   }
 
   function evalRaw(script, cb) {
+    var returned = false;
+    function done(err, res) {
+      if (returned) return;
+      returned = true;
+      cb(err, res);
+    }
     try {
       cs.evalScript(script, function (res) {
-        cb(null, res);
+        done(null, res);
       });
     } catch (e) {
-      cb(e);
+      done(e);
     }
   }
 
@@ -176,17 +182,15 @@
     });
   }
 
-  function runRequestViaTempFile(reqObj, timeoutMs, cb) {
+  function runRequestViaTempFile(reqObj, cb, isTimedOut) {
     var id = crypto.randomBytes(8).toString("hex");
     var reqFile = path.join(os.tmpdir(), "ae-studio-req-" + id + ".json");
     var reqForward = reqFile.replace(/\\/g, "/");
     var settled = false;
-    var timer = null;
 
     function finish(err, result) {
       if (settled) return;
       settled = true;
-      if (timer) clearTimeout(timer);
       try {
         if (fs.existsSync(reqFile)) fs.unlinkSync(reqFile);
       } catch (_) {}
@@ -199,20 +203,18 @@
       return finish(new Error("Failed to write temp request file: " + e.message));
     }
 
-    timer = setTimeout(function () {
-      finish(new Error("ExtendScript timeout after " + timeoutMs + "ms (op=" + reqObj.op + "). AE may be blocked by a modal dialog."));
-    }, timeoutMs);
-
     var invoke = function (allowRetry) {
       var callExpr = "typeof AEMCP_STUDIO_runFile === 'function' ? AEMCP_STUDIO_runFile(" + JSON.stringify(reqForward) + ") : '__NO_HOST__'";
       evalRaw(callExpr, function (err, raw) {
         if (settled) return;
         if (err) return finish(err);
         if (raw === "__NO_HOST__" || raw === "EvalScript error.") {
-          if (allowRetry) {
+          // Only __NO_HOST__ proves the request never entered ExtendScript.
+          if (raw === "__NO_HOST__" && allowRetry && !isTimedOut()) {
             addLog("Bootstrapping host.jsx...", "warn");
             return bootstrapHostJsx(function (bootErr) {
               if (bootErr) return finish(bootErr);
+              if (isTimedOut()) return finish(new Error("Request timed out while loading host.jsx"));
               invoke(false);
             });
           }
@@ -236,16 +238,37 @@
       return;
     }
     var job = queue.shift();
+    if (job.detachClient) job.detachClient();
     var jobId = crypto.randomBytes(4).toString("hex");
     activeCall = {
       id: jobId,
       op: job.reqObj.op,
-      startedAt: Date.now()
+      startedAt: Date.now(),
+      timedOut: false
     };
     totalCalls++;
     updateUI();
 
+    var finished = false;
+    var timedOut = false;
+    var timer = setTimeout(function () {
+      timedOut = true;
+      if (activeCall && activeCall.id === jobId) activeCall.timedOut = true;
+      var err = new Error("ExtendScript timeout after " + job.timeoutMs + "ms (op=" + job.reqObj.op + "). AE may still be running; the queue waits for its callback.");
+      addLog(err.message, "warn");
+      job.reject(err);
+      // Neither timeout nor reset can stop an evalScript already sent to AE.
+    }, job.timeoutMs);
+    activeCall.release = function () {
+      timedOut = true; // Also prevent any pending bootstrap callback from replaying.
+      clearTimeout(timer);
+      job.reject(new Error("Active call manually released; the old host operation may still be running"));
+    };
+    var isTimedOut = function () { return timedOut; };
     var finishJob = function (err, data) {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
       if (activeCall && activeCall.id === jobId) {
         activeCall = null;
       }
@@ -268,32 +291,75 @@
     if (job.kind === "reload") {
       bootstrapHostJsx(function (bootErr) {
         if (bootErr) return finishJob(bootErr);
-        runRequestViaTempFile({ op: "status", args: {} }, 10000, function (stErr, stRes) {
+        if (timedOut) return finishJob(new Error("Reload timed out while loading host.jsx"));
+        runRequestViaTempFile({ op: "status", args: {} }, function (stErr, stRes) {
           if (!stErr && stRes && stRes.ok && stRes.data) {
             hostInfo.aeVersion = stRes.data.aeVersion || hostInfo.aeVersion;
             hostInfo.modules = stRes.data.modules || [];
             hostInfo.loadErrors = stRes.data.loadErrors || [];
           }
           finishJob(stErr, stRes);
-        });
+        }, isTimedOut);
       });
       return;
     }
 
-    runRequestViaTempFile(job.reqObj, job.timeoutMs, finishJob);
+    runRequestViaTempFile(job.reqObj, finishJob, isTimedOut);
   }
 
-  function enqueueOp(kind, reqObj, timeoutMs) {
+  function enqueueOp(kind, reqObj, timeoutMs, client) {
     return new Promise(function (resolve, reject) {
-      queue.push({
+      var job = {
         kind: kind,
         reqObj: reqObj,
         timeoutMs: timeoutMs || DEFAULT_TIMEOUT_MS,
         resolve: resolve,
         reject: reject
-      });
+      };
+      if (client) {
+        if (client.req.aborted || client.res.destroyed) {
+          reject(new Error("Client disconnected before dispatch"));
+          return;
+        }
+        var cancel = function () {
+          var index = queue.indexOf(job);
+          if (index < 0) return; // Already dispatched: wait for the real callback.
+          queue.splice(index, 1);
+          job.detachClient();
+          reject(new Error("Client disconnected before dispatch"));
+          updateUI();
+        };
+        job.detachClient = function () {
+          client.req.removeListener("aborted", cancel);
+          client.res.removeListener("close", cancel);
+        };
+        client.req.on("aborted", cancel);
+        // IncomingMessage.close can mean a normally completed request body.
+        client.res.on("close", cancel);
+      }
+      queue.push(job);
       pumpQueue();
     });
+  }
+
+  function resetQueue(message) {
+    var dropped = queue.length;
+    while (queue.length > 0) {
+      var job = queue.shift();
+      if (job.detachClient) job.detachClient();
+      job.reject(new Error(message));
+    }
+    updateUI();
+    return dropped;
+  }
+
+  function releaseActiveCall() {
+    if (!activeCall) return null;
+    var op = activeCall.op;
+    activeCall.release();
+    activeCall = null;
+    addLog("Manually released active call " + op + "; the old host operation may still be running. No request was replayed.", "warn");
+    return op;
   }
 
   function readJsonBody(req) {
@@ -323,6 +389,7 @@
   }
 
   function sendJson(res, status, obj) {
+    if (res.destroyed || res.writableEnded) return;
     var body = JSON.stringify(obj);
     res.writeHead(status, {
       "Content-Type": "application/json; charset=utf-8",
@@ -360,16 +427,15 @@
     }
 
     if (req.method === "POST" && urlPath === "/reset-queue") {
-      var dropped = queue.length;
-      while (queue.length > 0) {
-        var q = queue.shift();
-        q.reject(new Error("Queue reset by user/client"));
-      }
-      var wasActive = activeCall ? activeCall.op : null;
-      activeCall = null;
-      addLog("Queue reset (active=" + (wasActive || "none") + ", dropped=" + dropped + ")", "warn");
-      updateUI();
-      return sendJson(res, 200, { ok: true, dropped: dropped, clearedActive: wasActive });
+      return readJsonBody(req).then(function (body) {
+        var dropped = resetQueue("Queue reset by user/client");
+        var clearedActive = body.force === true ? releaseActiveCall() : null;
+        addLog("Queue reset (active=" + (activeCall ? activeCall.op : "none") + ", dropped=" + dropped + ")", "warn");
+        updateUI();
+        sendJson(res, 200, { ok: true, dropped: dropped, clearedActive: clearedActive });
+      }).catch(function (e) {
+        sendJson(res, 400, { ok: false, error: { message: e.message } });
+      });
     }
 
     if (req.method === "POST" && urlPath === "/policy") {
@@ -387,7 +453,7 @@
     }
 
     if (req.method === "POST" && urlPath === "/reload") {
-      return enqueueOp("reload", { op: "__reload", args: {} }, 15000).then(function (out) {
+      return enqueueOp("reload", { op: "__reload", args: {} }, 15000, { req: req, res: res }).then(function (out) {
         sendJson(res, 200, out);
       }).catch(function (e) {
         sendJson(res, 500, { ok: false, error: { message: e.message } });
@@ -405,7 +471,7 @@
           args: body.args || {},
           undoName: body.undoName || ("AE MCP Studio: " + body.op),
           suppressDialogs: body.suppressDialogs !== false
-        }, timeoutMs).then(function (out) {
+        }, timeoutMs, { req: req, res: res }).then(function (out) {
           sendJson(res, 200, out);
         });
       }).catch(function (e) {
@@ -424,7 +490,7 @@
           args: { code: body.code },
           undoName: body.undoName || "AE MCP Studio: eval_jsx",
           suppressDialogs: body.suppressDialogs !== false
-        }, timeoutMs).then(function (out) {
+        }, timeoutMs, { req: req, res: res }).then(function (out) {
           sendJson(res, 200, out);
         });
       }).catch(function (e) {
@@ -515,11 +581,8 @@
       enqueueOp("reload", { op: "__reload", args: {} }, 15000).catch(function () {});
     });
     $("btnReset").addEventListener("click", function () {
-      while (queue.length > 0) {
-        var q = queue.shift();
-        q.reject(new Error("Queue reset from panel UI"));
-      }
-      activeCall = null;
+      resetQueue("Queue reset from panel UI");
+      if (activeCall && activeCall.timedOut) releaseActiveCall();
       addLog("Queue manually reset from panel", "warn");
       updateUI();
     });

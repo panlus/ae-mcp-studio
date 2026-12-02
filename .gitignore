@@ -5,3 +5,8 @@ Thumbs.db
 tmp/
 library/user/
 .ae-studio-snapshots/
+/docs/audit/
+/docs/planning/
+/test/.tmp/
+/NVIDIA Corporation/
+/cep/lib/CSInterface.js

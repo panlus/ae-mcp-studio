@@ -1,6 +1,6 @@
 # After Effects MCP Studio 使用指南
 
-> 适用版本 v0.3.1｜实测环境：Windows 11 + After Effects 2025–2027｜macOS 尚未实机验证
+> 适用版本 v0.3.2 本地候选（未发布；本次未运行 AE）｜历史实测环境：Windows 11 + After Effects 2025–2027｜macOS 尚未实机验证
 
 这个工具让 AI 助手（Claude、Gemini、Codex 或任何支持 MCP 的客户端）直接操作你正在使用的 After Effects：建合成、做动画、写表达式、按音乐卡点、调用本地素材包，并且**自己出图检查结果**。
 
@@ -137,3 +137,5 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 
 ## 7. 给 AI 的工艺手册
 `skills/ae-mcp-studio/SKILL.md` 和 `references/` 记录了混合三维预合成、ES3/AE 2027 的坑、实战经验。AI 被你纠正后，会**提议**把经验写进 `references/field-notes.md`，经你确认后才会写入。
+
+安装前请按 [第三方说明](../THIRD_PARTY_NOTICES.md) 从 Adobe 官方获取并校验 CSInterface v11；安装器不会自动下载或代为接受条款。

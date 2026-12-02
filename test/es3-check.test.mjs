@@ -1,3 +1,4 @@
+import "./support/isolation.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -71,6 +72,7 @@ function stripCommentsAndStrings(src) {
 }
 
 const FORBIDDEN = [
+  { name: "optional chaining/nullish", re: /\?\.|\?\?/ },
   { name: "const keyword", re: /\bconst\b/ },
   { name: "let keyword", re: /\blet\b/ },
   { name: "arrow function =>", re: /=>/ },
@@ -84,7 +86,7 @@ const FORBIDDEN = [
   { name: "unparenthesized chained ternary (ES3 parses left-associatively)", re: /\?[^;{}(),]*:[^;{}(),]*\?/ }
 ];
 
-test("all non-vendor cep/jsx/*.jsx files are strict ES3", () => {
+test("non-vendor JSX retains historical API/lexical guards (not an ES3 parser)", () => {
   const files = fs.readdirSync(JSX_DIR).filter((f) => f.endsWith(".jsx"));
   assert.ok(files.length >= 5, "Expected at least 5 JSX modules");
 
@@ -97,3 +99,11 @@ test("all non-vendor cep/jsx/*.jsx files are strict ES3", () => {
     }
   }
 });
+
+test("ES3 lexical negative fixtures reject optional chaining", () => {
+  const source = stripCommentsAndStrings("var x = obj?.value; // a?.b\nvar s = 'a?.b';");
+  assert.ok(FORBIDDEN.some(rule => rule.re.test(source)));
+  assert.equal(FORBIDDEN.some(rule => rule.re.test(stripCommentsAndStrings("var x = obj.value; var s = 'a?.b';"))), false);
+});
+
+test("AC-091 full ES3 grammar parser", { skip: "No acorn/esprima/espree/@babel/parser installed; dependency installation is outside WP-00 authorization. Lexical/VM checks do not prove ES3 syntax." }, () => {});

@@ -1,3 +1,4 @@
+import "./support/isolation.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -32,8 +33,8 @@ test("assets indexer parses Motion Bro pack.json (with relocated path fallback) 
             children: [
               {
                 name: "Glitch 01",
-                path: "Z:\\MissingDrive\\01. Glitches\\Glitch_01.aep",
-                preview: "Z:\\MissingDrive\\01. Glitches\\(Preview)\\Glitch_01.mp4",
+                path: path.join(tmpDir, "MissingDrive", "01. Glitches", "Glitch_01.aep"),
+                preview: path.join(tmpDir, "MissingDrive", "01. Glitches", "(Preview)", "Glitch_01.mp4"),
                 type: "aep"
               }
             ]
@@ -75,15 +76,15 @@ test("assets indexer parses Motion Bro pack.json (with relocated path fallback) 
 });
 
 test("library lists bundled snippets, renders templates, saves/removes user snippets cleanly", () => {
-  const listed = listLibrary({ query: "bounce", kind: "expression" });
+  const tmpUser = fs.mkdtempSync(path.join(os.tmpdir(), "ae-studio-lib-test-"));
+  try {
+  const listed = listLibrary({ query: "bounce", kind: "expression" }, { userDir: tmpUser });
   assert.ok(listed.count >= 1);
-  const item = getLibraryItem("expr-inertial-bounce");
+  const item = getLibraryItem("expr-inertial-bounce", { userDir: tmpUser });
   const code = renderSnippetCode(item, { freq: 4.5 });
   assert.ok(code.includes("var freq = 4.5;"));
   assert.ok(code.includes("var decay = 5.5;"));
 
-  const tmpUser = fs.mkdtempSync(path.join(os.tmpdir(), "ae-studio-lib-test-"));
-  try {
     const saved = saveLibraryItem(
       {
         id: "user-test-snap",

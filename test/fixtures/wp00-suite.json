@@ -1,0 +1,14 @@
+{
+  "unit-contract": {
+    "files": ["assets-library.test.mjs", "bezier.test.mjs", "es3-check.test.mjs", "platform-win.test.mjs", "isolation.test.mjs", "host-contract.test.mjs", "property-path.test.mjs", "mcp-contract.test.mjs", "mcp-stdio.test.mjs"],
+    "knownFailures": [],
+    "skips": 2
+  },
+  "mock-bridge": {
+    "files": ["bridge-watchdog.test.mjs", "queue-contract.test.mjs"],
+    "knownFailures": [],
+    "skips": 0
+  },
+  "media": { "files": ["audio.test.mjs", "visual.test.mjs"], "knownFailures": [], "skips": 1 },
+  "performance": { "files": ["performance/wp00-benchmark.mjs"], "knownFailures": [], "skips": 1 }
+}

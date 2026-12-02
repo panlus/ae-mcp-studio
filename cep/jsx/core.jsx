@@ -235,97 +235,65 @@ AEMCP_STUDIO.PROP_ALIASES = {
     "lightColor": ["ADBE Light Options Group", "ADBE Light Color"]
 };
 
+/* Property addressing contract: see docs/PROPERTY-PATHS.md. ES3 only. */
 AEMCP_STUDIO.stepProperty = function (group, seg) {
-    var nx = null;
-    var k, ch, idx;
+    var key = seg;
+    var candidate, count, index;
     if (!group) return null;
-    if (typeof seg === "number") {
-        try { return group.property(seg); } catch (e0) { return null; }
+    if (typeof key === "string" && /^#[0-9]+$/.test(key)) key = Number(key.substring(1));
+    if (typeof key === "number") {
+        if (!isFinite(key) || key < 1 || Math.floor(key) !== key) return null;
+    } else if (typeof key !== "string" || key.length === 0) {
+        return null;
     }
-    var s = String(seg);
-    if (s.charAt(0) === "#" && /^\d+$/.test(s.substring(1))) {
-        idx = parseInt(s.substring(1), 10);
-        try { return group.property(idx); } catch (e1) { return null; }
+    // Native lookup includes layer groups not exposed by numProperties.
+    try {
+        candidate = group.property(key);
+    } catch (directError) {
+        candidate = null;
     }
-    try { nx = group.property(s); } catch (e2) { nx = null; }
-    if (nx) return nx;
-    if (group.numProperties) {
-        for (k = 1; k <= group.numProperties; k++) {
-            ch = group.property(k);
-            if (ch && (ch.name === s || ch.matchName === s)) {
-                return ch;
-            }
+    if (candidate) return candidate;
+    if (typeof key === "number") return null;
+    try {
+        count = group.numProperties;
+        // Preserve first indexed exact match when native name lookup returns null.
+        for (index = 1; index <= count; index++) {
+            candidate = group.property(index);
+            if (candidate && (candidate.matchName === key || candidate.name === key)) return candidate;
         }
+    } catch (hostError) {
+        throw new Error("Property lookup failed for '" + seg + "': " + hostError.toString());
     }
     return null;
 };
 
 AEMCP_STUDIO.resolveProperty = function (layer, ref) {
     if (!layer) throw new Error("resolveProperty requires a layer");
-    if (ref === undefined || ref === null || ref === "") {
-        throw new Error("Property reference is required");
-    }
-    var i, cur, path;
+    var steps, aliasName, cursor, offset;
     if (AEMCP_STUDIO.isArray(ref)) {
-        cur = layer;
-        for (i = 0; i < ref.length; i++) {
-            cur = AEMCP_STUDIO.stepProperty(cur, ref[i]);
-            if (!cur) {
-                throw new Error("Property path broke at segment '" + ref[i] + "'");
+        steps = ref.slice(0);
+    } else {
+        if (typeof ref !== "string" || ref.length === 0) throw new Error("Property reference is required");
+        steps = null;
+        // Enumerate own aliases to avoid Object.prototype names becoming paths.
+        for (aliasName in AEMCP_STUDIO.PROP_ALIASES) {
+            if (AEMCP_STUDIO.PROP_ALIASES.hasOwnProperty(aliasName) && aliasName === ref) {
+                steps = AEMCP_STUDIO.PROP_ALIASES[aliasName].slice(0);
+                break;
             }
         }
-        return cur;
-    }
-
-    var s = String(ref);
-    /* Only single-level ADBE matchName skips dotted path traversal */
-    if (s.indexOf("ADBE ") === 0 && s.indexOf(".") === -1) {
-        cur = layer.property(s);
-        if (cur) return cur;
-        throw new Error("Layer does not have top-level matchName: " + s);
-    }
-
-    var alias = AEMCP_STUDIO.PROP_ALIASES[s];
-    if (alias) {
-        cur = layer;
-        for (i = 0; i < alias.length; i++) {
-            cur = AEMCP_STUDIO.stepProperty(cur, alias[i]);
-            if (!cur) {
-                throw new Error("Alias '" + s + "' failed at '" + alias[i] + "'");
-            }
+        if (!steps) {
+            steps = ref.split(".");
+            if (steps.length > 1 && steps[0] === "Effects") steps[0] = "ADBE Effect Parade";
         }
-        return cur;
     }
-
-    if (s.indexOf(".") > 0) {
-        var segs = s.split(".");
-        if (segs[0] === "Effects") {
-            var parade = layer.property("ADBE Effect Parade");
-            if (!parade) throw new Error("Layer has no Effect Parade");
-            var fx = AEMCP_STUDIO.stepProperty(parade, segs[1]);
-            if (!fx) throw new Error("Effect not found: " + segs[1]);
-            cur = fx;
-            for (i = 2; i < segs.length; i++) {
-                cur = AEMCP_STUDIO.stepProperty(cur, segs[i]);
-                if (!cur) {
-                    throw new Error("Effect param path broke at: " + segs.slice(0, i + 1).join("."));
-                }
-            }
-            return cur;
-        }
-        cur = layer;
-        for (i = 0; i < segs.length; i++) {
-            cur = AEMCP_STUDIO.stepProperty(cur, segs[i]);
-            if (!cur) {
-                throw new Error("Property path broke at: " + segs.slice(0, i + 1).join("."));
-            }
-        }
-        return cur;
+    // An empty array retains the existing root-selection behavior.
+    cursor = layer;
+    for (offset = 0; offset < steps.length; offset++) {
+        cursor = AEMCP_STUDIO.stepProperty(cursor, steps[offset]);
+        if (!cursor) throw new Error("Property path broke at segment " + (offset + 1) + " ('" + steps[offset] + "')");
     }
-
-    cur = AEMCP_STUDIO.stepProperty(layer, s);
-    if (cur) return cur;
-    throw new Error("Unknown property '" + s + "' (use friendly alias, dotted path, or ADBE matchName)");
+    return cursor;
 };
 
 AEMCP_STUDIO.propValueTypeName = function (pvt) {

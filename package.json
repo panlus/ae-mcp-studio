@@ -1,7 +1,7 @@
 {
   "name": "ae-mcp-studio",
-  "version": "0.3.1",
-  "description": "Clean-room, cross-platform After Effects MCP Studio for power users (CEP Node Loopback HTTP + Modular ES3 ExtendScript + Multi-modal Visual/Audio Workflow).",
+  "version": "0.3.2",
+  "description": "Cross-platform After Effects MCP Studio for power users (CEP Node Loopback HTTP + Modular ES3 ExtendScript + Multi-modal Visual/Audio Workflow).",
   "type": "module",
   "license": "MIT",
   "bin": {

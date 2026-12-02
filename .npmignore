@@ -1,0 +1,12 @@
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+tmp/
+library/user/
+.ae-studio-snapshots/
+/docs/audit/
+/docs/planning/
+/test/.tmp/
+/NVIDIA Corporation/
+/cep/lib/CSInterface.js

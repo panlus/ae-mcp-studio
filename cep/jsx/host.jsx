@@ -4,7 +4,7 @@ if (typeof AEMCP_STUDIO === "undefined") {
     var AEMCP_STUDIO = {};
 }
 
-AEMCP_STUDIO.version = "0.3.1";
+AEMCP_STUDIO.version = "0.3.2";
 AEMCP_STUDIO.ops = {};
 AEMCP_STUDIO.readOnlyOps = {};
 AEMCP_STUDIO.modules = [];

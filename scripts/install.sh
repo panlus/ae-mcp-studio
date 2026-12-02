@@ -6,6 +6,11 @@ CEP_SOURCE="$REPO_ROOT/cep"
 CEP_DIR="$HOME/Library/Application Support/Adobe/CEP/extensions"
 CEP_TARGET="$CEP_DIR/com.aemcp.studio"
 
+if [ ! -f "$CEP_SOURCE/lib/CSInterface.js" ] || [ "$(shasum -a 256 "$CEP_SOURCE/lib/CSInterface.js" | cut -d ' ' -f 1)" != "d940cbc991553b4885d1b3b04d99c17f448041a738a12cc0b24ce688ace2d263" ]; then
+  echo "Obtain Adobe CSInterface v11 directly from Adobe; see THIRD_PARTY_NOTICES.md. No settings changed." >&2
+  exit 1
+fi
+
 echo "1. Enabling Adobe CEP PlayerDebugMode (CSXS.10 - CSXS.30)..."
 for ver in $(seq 10 30); do
   defaults write "com.adobe.CSXS.${ver}" PlayerDebugMode 1

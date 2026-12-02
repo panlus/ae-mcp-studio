@@ -12,6 +12,7 @@ import {
   buildPreviewVideo,
   buildRefComparison,
   renderFramesWithAerender,
+  resolveFrameTime,
   samplePixels,
   waitForFileStable
 } from "../services/visual.mjs";
@@ -25,6 +26,13 @@ function defaultOutDir() {
 
 function fmtSec(t) {
   return `${Number(t).toFixed(2)}s`;
+}
+
+function removeTempDir(dir, priorError) {
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (err) {
+    if (!priorError) throw err;
+    priorError.message += `; TEMP_CLEANUP_FAILED: ${err.message}`;
+  }
 }
 
 export function registerVisualTool(server, bridge) {
@@ -48,10 +56,10 @@ export function registerVisualTool(server, bridge) {
           ])
           .describe("Visual verification action."),
         comp: z.union([z.string(), z.number()]).optional().describe("Comp name or '@id:N' (defaults to active comp)."),
-        time: z.number().min(0).optional().describe("Timestamp in seconds for frame/crop/sample_pixels/alpha_view/compare_ref."),
+        time: z.number().min(0).optional().describe("Comp-relative seconds for frame/crop/sample_pixels/alpha_view/compare_ref; defaults to current CTI, clamped to a visible frame."),
         times: z.array(z.number().min(0)).optional().describe("Array of timestamps in seconds for contact_sheet or onion_skin."),
         startTime: z.number().min(0).optional().describe("Range start time in seconds (for preview_video / onion_skin)."),
-        endTime: z.number().min(0).optional().describe("Range end time in seconds (for preview_video / onion_skin)."),
+        endTime: z.number().min(0).optional().describe("Range end in comp-relative seconds (exclusive for preview_video)."),
         count: z.number().int().min(2).max(48).optional().describe("Sample count when 'times' is omitted."),
         outPath: z.string().optional().describe("Destination output path (auto-generated under temp dir if omitted)."),
         imagePath: z.string().optional().describe("Existing PNG path to reuse instead of rendering at 'time'."),
@@ -65,7 +73,7 @@ export function registerVisualTool(server, bridge) {
         tileWidth: z.number().int().min(160).max(2560).optional().describe("Width per tile in contact_sheet (default 720)."),
         maxWidth: z.number().int().min(160).max(2560).optional().describe("Max width for preview_video/onion_skin/alpha_view/compare_ref."),
         previewMode: z.enum(["auto", "frames", "aerender"]).optional().describe("preview_video mode (default 'auto')."),
-        fps: z.number().positive().max(60).optional().describe("Preview video sampling/playback fps (default 8)."),
+        fps: z.number().positive().max(60).optional().describe("Target preview sampling fps (default 8); frames mode reduces output fps to preserve duration at maxFrames, and has no audio."),
         maxFrames: z.number().int().min(2).max(120).optional().describe("Max frames sampled in frames-mode preview_video (default 40)."),
         rsTemplate: z.string().optional().describe("Render Settings template name for aerender mode."),
         omTemplate: z.string().optional().describe("Output Module template name for aerender mode."),
@@ -102,7 +110,8 @@ export function registerVisualTool(server, bridge) {
     },
     wrapHandler(async (args) => {
       const policy = args.thirdPartyPolicy || "aerender";
-      const state = { bypassed: [], engine: null, thirdParty: [], cache: new Map() };
+      const state = { bypassed: [], engine: null, thirdParty: [], cache: new Map(), tempDirs: [] };
+      let actionError;
       try {
         const res = await handleVisual(args, policy, state);
         if (res && typeof res === "object") {
@@ -111,12 +120,11 @@ export function registerVisualTool(server, bridge) {
           if (state.thirdParty.length) res.thirdPartyEffects = Array.from(new Set(state.thirdParty));
         }
         return res;
+      } catch (err) {
+        actionError = err;
+        throw err;
       } finally {
-        if (state.bypassed.length) {
-          try {
-            await bridge.callOp("render_bypass_restore", {});
-          } catch {}
-        }
+        for (const dir of state.tempDirs) removeTempDir(dir, actionError);
       }
     })
   );
@@ -135,24 +143,32 @@ export function registerVisualTool(server, bridge) {
     return state.engine;
   }
 
-  async function aerenderContext(args) {
+  async function compContext(args, state) {
+    if (!state.compMeta) state.compMeta = await bridge.callOp("comp_time_get", { comp: args.comp });
+    return state.compMeta;
+  }
+
+  async function aerenderContext(args, state) {
     const proj = await bridge.callOp("project_info", { limit: 1 });
     if (!proj?.file) {
-      throw new Error("AERENDER_NEEDS_SAVED_PROJECT: Red Giant Universe effects must be rendered with aerender, which reads the .aep on disk. Save the project first (ae_project action='save'), or use thirdPartyPolicy='bypass' for a layout-only GUI preview.");
+      throw new Error("AERENDER_NEEDS_SAVED_PROJECT: aerender reads the .aep on disk. Save the project first, or use a GUI frames preview (thirdPartyPolicy='bypass' for Universe layout previews).");
     }
     if (proj.dirty) {
-      throw new Error("AERENDER_NEEDS_SAVE: the comp contains Red Giant Universe effects, so frames are rendered by aerender from the .aep on disk, but the project has unsaved changes. Save first (ae_project action='save'), or use thirdPartyPolicy='bypass' for a layout-only GUI preview.");
+      throw new Error("AERENDER_NEEDS_SAVE: aerender reads the .aep on disk, but the project has unsaved changes. Save first, or use a GUI frames preview (thirdPartyPolicy='bypass' for Universe layout previews).");
     }
-    const compMeta = await bridge.callOp("comp_time_get", { comp: args.comp });
-    return { projectPath: proj.file, compName: compMeta.name, frameRate: compMeta.frameRate || 30 };
+    const compMeta = await compContext(args, state);
+    return { ...compMeta, projectPath: proj.file, compName: compMeta.name };
   }
 
   // Render several frames in one aerender pass when the comp needs it; GUI comps are rendered lazily.
   async function prefetchFrames(args, policy, state, times, flushTimeout) {
-    if ((await decideEngine(args, policy, state)) !== "aerender" || !times || times.length === 0) return;
-    const ctx = await aerenderContext(args);
-    const dir = path.join(defaultOutDir(), `aer_${crypto.randomBytes(4).toString("hex")}`);
-    const items = times.map((t, i) => ({ time: t, path: path.join(dir, `p_${String(i).padStart(3, "0")}.png`) }));
+    if (!times || times.length === 0) return;
+    const meta = await compContext(args, state);
+    if ((await decideEngine({ ...args, comp: `@id:${meta.id}` }, policy, state)) !== "aerender") return;
+    const ctx = await aerenderContext(args, state);
+    const dir = fs.mkdtempSync(path.join(defaultOutDir(), "aer_"));
+    state.tempDirs.push(dir);
+    const items = times.map((t, i) => ({ time: resolveFrameTime(ctx, t).time, path: path.join(dir, `p_${String(i).padStart(3, "0")}.png`) }));
     await renderFramesWithAerender({
       aerenderPath: await findAerender(),
       ffmpegPath: await findFfmpeg(),
@@ -160,23 +176,66 @@ export function registerVisualTool(server, bridge) {
       items,
       timeoutMs: Math.max(args.timeoutMs || 0, 300000)
     });
-    for (const it of items) state.cache.set(Number(it.time).toFixed(4), it.path);
+    for (const it of items) state.cache.set(resolveFrameTime(ctx, it.time).frameIndex, it.path);
   }
 
   async function renderFrame(args, policy, state, time, outPath, flushTimeout) {
-    const engine = await decideEngine(args, policy, state);
-    if (engine === "aerender") {
-      const key = Number(time || 0).toFixed(4);
-      if (!state.cache.has(key)) await prefetchFrames(args, policy, state, [time || 0], flushTimeout);
-      fs.mkdirSync(path.dirname(outPath), { recursive: true });
-      fs.copyFileSync(state.cache.get(key), outPath);
-      return { engine, time, path: outPath, sizeBytes: fs.statSync(outPath).size, thirdPartyEffects: state.thirdParty };
-    }
+    const compMeta = await compContext(args, state);
+    const frame = resolveFrameTime(compMeta, time);
+    const pinnedArgs = { ...args, comp: `@id:${compMeta.id}` };
+    const engine = await decideEngine(pinnedArgs, policy, state);
     const guiPolicy = policy === "aerender" ? "auto" : policy;
-    const res = await bridge.callOp("render_frame", { comp: args.comp, time, path: outPath, thirdPartyPolicy: guiPolicy });
-    if (res?.bypassedEffects?.length) state.bypassed.push(...res.bypassedEffects);
-    const sizeBytes = await waitForFileStable(outPath, flushTimeout);
-    return { ...res, engine, sizeBytes };
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    const tmpDir = fs.mkdtempSync(path.join(path.dirname(outPath), ".ae-frame-"));
+    const tmpPath = path.join(tmpDir, "frame.png");
+    const requestId = crypto.randomUUID();
+    let renderError;
+    let result;
+    try {
+      let res;
+      if (engine === "aerender") {
+        if (!state.cache.has(frame.frameIndex)) await prefetchFrames(pinnedArgs, policy, state, [frame.time], flushTimeout);
+        fs.copyFileSync(state.cache.get(frame.frameIndex), tmpPath);
+        res = { thirdPartyEffects: state.thirdParty };
+      } else {
+        res = await bridge.callOp("render_frame", { comp: pinnedArgs.comp, time: frame.time, path: tmpPath, thirdPartyPolicy: guiPolicy, requestId });
+        if (res?.bypassedEffects?.length) state.bypassed.push(...res.bypassedEffects);
+        if (res?.savedSyncResult === false) throw new Error("saveFrameToPng returned false");
+      }
+      // This request's aerender cache is populated only after full PNG validation.
+      // Its synchronous copy needs neither flush polling nor a second decode.
+      const sizeBytes = engine === "aerender" ? fs.statSync(tmpPath).size : await waitForFileStable(tmpPath, flushTimeout);
+      try {
+        fs.renameSync(tmpPath, outPath);
+      } catch (err) {
+        if (!["EPERM", "EACCES", "EBUSY"].includes(err.code)) throw err;
+        // Windows may deny rename-overwrite but allow copying. Never unlink the
+        // destination; a locked target must still surface the copy error.
+        fs.copyFileSync(tmpPath, outPath);
+      }
+      result = { ...res, engine, time: frame.time, path: outPath, sizeBytes };
+      return result;
+    } catch (err) {
+      renderError = err;
+      throw err;
+    } finally {
+      try {
+        if (engine === "gui" && guiPolicy === "bypass") {
+          try {
+            const restored = await bridge.callOp("render_bypass_restore", { requestId });
+            if (!restored || restored.failed?.length) throw new Error(JSON.stringify(restored));
+            if (result) result.pendingBypassRestore = restored.pendingBypassRestore;
+          } catch (err) {
+            const failure = new Error(`${renderError ? renderError.message + "; " : ""}BYPASS_RESTORE_FAILED: ${err.message}`);
+            failure.details = { requestId, renderError: renderError?.message, restoreError: err.message };
+            renderError = failure;
+            throw failure;
+          }
+        }
+      } finally {
+        removeTempDir(tmpDir, renderError);
+      }
+    }
   }
 
   async function handleVisual(args, policy, state) {
@@ -196,7 +255,7 @@ export function registerVisualTool(server, bridge) {
       if (args.action === "contact_sheet") {
         let times = args.times;
         if (!times || times.length === 0) {
-          const compInfo = await bridge.callOp("comp_time_get", { comp: args.comp });
+          const compInfo = await compContext(args, state);
           const n = args.count || 4;
           const dur = compInfo.duration || 10;
           times = [];
@@ -233,7 +292,7 @@ export function registerVisualTool(server, bridge) {
       if (args.action === "onion_skin") {
         let times = args.times;
         if (!times || times.length === 0) {
-          const compInfo = await bridge.callOp("comp_time_get", { comp: args.comp });
+          const compInfo = await compContext(args, state);
           const n = args.count || 5;
           const st = args.startTime !== undefined ? args.startTime : 0;
           const en = args.endTime !== undefined ? args.endTime : Math.min(compInfo.duration || 4, st + 2.0);
@@ -305,25 +364,25 @@ export function registerVisualTool(server, bridge) {
         if (!ffmpegPath) throw new Error("ffmpeg binary not found; required for preview_video");
         const outPath = args.outPath || path.join(defaultOutDir(), `preview_${slug}.mp4`);
         const reqMode = args.previewMode || "auto";
+        const compMeta = await compContext(args, state);
+        const stSec = Math.max(0, args.startTime ?? 0);
+        const enSec = Math.min(compMeta.duration, args.endTime ?? compMeta.duration);
+        if (!(enSec > stSec)) throw new Error("preview_video requires a non-empty forward range within the comp");
+        const span = enSec - stSec;
 
         if (reqMode === "aerender") {
-          const proj = await bridge.callOp("project_info", {});
-          if (!proj?.file) {
-            throw new Error("aerender mode requires a saved .aep project file on disk (save project first or use previewMode='frames')");
-          }
-          const compMeta = await bridge.callOp("comp_time_get", { comp: args.comp });
-          const fpsComp = compMeta.frameRate || 30;
-          const stSec = args.startTime !== undefined ? args.startTime : 0;
-          const enSec = args.endTime !== undefined ? args.endTime : (compMeta.duration || 4);
+          const ctx = await aerenderContext(args, state);
+          const fd = compMeta.frameDuration || 1 / compMeta.frameRate;
+          const lastTime = (Math.ceil(enSec / fd - 1e-7) - 1) * fd;
           const aerenderPath = await findAerender();
           return await buildPreviewVideo({
             ffmpegPath,
             aerenderPath,
             mode: "aerender",
-            projectPath: proj.file,
+            projectPath: ctx.projectPath,
             compName: compMeta.name,
-            startFrame: Math.max(0, Math.round(stSec * fpsComp)),
-            endFrame: Math.max(1, Math.round(enSec * fpsComp)),
+            startFrame: resolveFrameTime(compMeta, stSec).aerenderFrame,
+            endFrame: resolveFrameTime(compMeta, lastTime).aerenderFrame,
             rsTemplate: args.rsTemplate,
             omTemplate: args.omTemplate,
             width: args.maxWidth || 960,
@@ -332,19 +391,19 @@ export function registerVisualTool(server, bridge) {
           });
         }
 
-        const compMeta = await bridge.callOp("comp_time_get", { comp: args.comp });
-        const stSec = args.startTime !== undefined ? args.startTime : 0;
-        const enSec = args.endTime !== undefined ? args.endTime : (compMeta.duration || 4);
-        const span = Math.max(0.2, enSec - stSec);
         const fps = args.fps || 8;
         const cap = args.maxFrames || 40;
-        const frameCount = Math.max(2, Math.min(cap, Math.round(span * fps) + 1));
+        const fd = compMeta.frameDuration || 1 / compMeta.frameRate;
+        const firstFrame = resolveFrameTime(compMeta, stSec).frameIndex;
+        const sourceFrames = Math.max(1, Math.ceil(enSec / fd - 1e-7) - firstFrame);
+        const frameCount = Math.max(1, Math.min(cap, Math.ceil(span * fps - 1e-7), sourceFrames));
+        const outputFps = frameCount / span;
 
-        const tmpDir = path.join(defaultOutDir(), `vidframes_${slug}`);
-        fs.mkdirSync(tmpDir, { recursive: true });
+        const tmpDir = fs.mkdtempSync(path.join(defaultOutDir(), "vidframes_"));
+        state.tempDirs.push(tmpDir);
         const vidTimes = [];
         for (let i = 0; i < frameCount; i++) {
-          vidTimes.push(Number((stSec + span * (frameCount === 1 ? 0 : i / (frameCount - 1))).toFixed(3)));
+          vidTimes.push((firstFrame + Math.floor(sourceFrames * i / frameCount)) * fd);
         }
         await prefetchFrames(args, policy, state, vidTimes, flushTimeout);
         for (let i = 0; i < frameCount; i++) {
@@ -357,12 +416,12 @@ export function registerVisualTool(server, bridge) {
           ffmpegPath,
           mode: "frames",
           framePattern: path.join(tmpDir, "f_%04d.png"),
-          fps,
+          fps: outputFps,
           width: args.maxWidth || 960,
           outPath,
           timeoutMs: args.timeoutMs || 120000
         });
-        return { ...res, frameCount, startTime: stSec, endTime: enSec, comp: compMeta.name };
+        return { ...res, frameCount, duration: span, hasAudio: false, startTime: stSec, endTime: enSec, comp: compMeta.name };
       }
 
       if (args.action === "crop") {

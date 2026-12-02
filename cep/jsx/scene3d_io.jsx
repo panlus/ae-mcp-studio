@@ -218,6 +218,9 @@ AEMCP_STUDIO.linkCameraBetweenComps = function (opts) {
     if (!opts || !opts.masterComp) throw new Error("link_camera requires 'masterComp'");
     var childComp = AEMCP_STUDIO.findComp(opts.comp);
     var masterComp = AEMCP_STUDIO.findComp(opts.masterComp);
+    if (opts.syncLights && childComp.id === masterComp.id) {
+        throw new Error("syncLights requires different source and target compositions");
+    }
     var masterCam = opts.masterCamera ? AEMCP_STUDIO.findLayer(masterComp, opts.masterCamera) : AEMCP_STUDIO.findFirstCamera(masterComp);
     if (!masterCam || !(masterCam instanceof CameraLayer)) {
         throw new Error("No camera found in masterComp '" + masterComp.name + "'");

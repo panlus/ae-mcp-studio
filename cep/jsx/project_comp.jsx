@@ -265,6 +265,9 @@ AEMCP_STUDIO.registerOp("comp_time_get", function (args) {
         name: comp.name,
         time: comp.time,
         frameRate: comp.frameRate,
+        frameDuration: comp.frameDuration,
+        displayStartTime: comp.displayStartTime,
+        displayStartFrame: comp.displayStartFrame,
         duration: comp.duration,
         workAreaStart: comp.workAreaStart,
         workAreaDuration: comp.workAreaDuration

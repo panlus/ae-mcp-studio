@@ -1,0 +1,889 @@
+{
+  "version": "0.3.2",
+  "layer": "SDK schema + production JSX registration in VM; not AE capability certification",
+  "tools": [
+    {
+      "name": "ae_3d",
+      "actions": [
+        "info",
+        "renderer_set",
+        "camera_set",
+        "light_set",
+        "material_set",
+        "link_camera",
+        "hybrid_precomp"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "b40a7b07e90c71e58153b60002beada49e9d26ec1f9e38672f0e3742bcaefba1"
+    },
+    {
+      "name": "ae_app",
+      "actions": [
+        "cache",
+        "viewer",
+        "command",
+        "settings",
+        "restart"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "5ff08877f92886e4cb0457edb84a952b1aeefee3304aad6fa51f01d762d11b4e"
+    },
+    {
+      "name": "ae_assets",
+      "actions": [
+        "roots",
+        "index",
+        "search",
+        "preview",
+        "import"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "1f14ae25484f08f3b7ca62606f6fbf557bf48e1901fa0ac28d3fdec366f0142a"
+    },
+    {
+      "name": "ae_audio",
+      "actions": [
+        "list_audio_layers",
+        "analyze_beats",
+        "envelope_keyframes",
+        "import_subtitles"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "5453db23cbcbc2fc67766dcbfba0b0c6f77ac536b82f1afdd43b8859f16475ab"
+    },
+    {
+      "name": "ae_batch",
+      "actions": [],
+      "required": [
+        "steps"
+      ],
+      "schemaSha256": "359afce2512a6ebccd6cfc155e71e61b1c743315561f44db527204e893c734b3"
+    },
+    {
+      "name": "ae_comp",
+      "actions": [
+        "list",
+        "info",
+        "create",
+        "modify",
+        "check",
+        "time_get",
+        "time_set",
+        "slice_screens"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "a1c5f10e0fdb9624e6b9b03ea18c03626b9dcace215cbf43252ba93a7a9d5944"
+    },
+    {
+      "name": "ae_dialog",
+      "actions": [
+        "detect",
+        "policy_get",
+        "policy_set",
+        "dismiss",
+        "reset_queue"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "136fd16823525c105068df8f97e2290c9129a448058f02098937012d33518fcb"
+    },
+    {
+      "name": "ae_effect",
+      "actions": [
+        "list",
+        "add",
+        "set",
+        "remove",
+        "reorder",
+        "copy",
+        "probe_enum"
+      ],
+      "required": [
+        "action",
+        "layer"
+      ],
+      "schemaSha256": "ace9d7452923c36bd7c5d5276feb89c76374415800e662339d3ba54cea03a8d0"
+    },
+    {
+      "name": "ae_eval_jsx",
+      "actions": [],
+      "required": [
+        "code"
+      ],
+      "schemaSha256": "3a75b2748d889d2c8c95f31d24508589b0cded081fcf24971d910820eb0ce1b9"
+    },
+    {
+      "name": "ae_expression",
+      "actions": [
+        "set",
+        "clear",
+        "validate",
+        "autofix"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "d04bca1f812a70cb8d938972f7fab110b5fece98eeeeb953aba75ebaf0d6464f"
+    },
+    {
+      "name": "ae_footage",
+      "actions": [
+        "import",
+        "import_folder",
+        "missing",
+        "reload",
+        "replace",
+        "interpret",
+        "proxy"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "ceeea17f92f6ca366edbe55134e10365c0107b4df9a54fa91cde24b9bf421b03"
+    },
+    {
+      "name": "ae_guide",
+      "actions": [
+        "list",
+        "add",
+        "set",
+        "remove"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "7a4eaaaf6ac290b58f1d7b32f3c3b42806d5d590e145c358bd8be2d8ba66bd27"
+    },
+    {
+      "name": "ae_item",
+      "actions": [
+        "activate",
+        "organize",
+        "rename",
+        "set",
+        "remove"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "7829910ad9f26a1933c94e6a3671f2f95805b75966f1e355cfeb0a0ea1088fd9"
+    },
+    {
+      "name": "ae_keyframe",
+      "actions": [
+        "get",
+        "set",
+        "ease",
+        "edit",
+        "tangent",
+        "copy",
+        "offset",
+        "reverse",
+        "scale_timing",
+        "clear"
+      ],
+      "required": [
+        "action",
+        "layer",
+        "property"
+      ],
+      "schemaSha256": "578dd82c50ddda81ab3563fc715d7918a506c659a285385a69a361ad4e441563"
+    },
+    {
+      "name": "ae_layer",
+      "actions": [
+        "create",
+        "info",
+        "set",
+        "track_matte",
+        "duplicate",
+        "remove",
+        "reorder",
+        "precompose",
+        "stagger",
+        "center_anchor",
+        "time_remap"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "76ed89725e971b8aebacc7d9c9e0535a19b322bf3a9f85b8b11a8f18a79c4630"
+    },
+    {
+      "name": "ae_library",
+      "actions": [
+        "list",
+        "search",
+        "get",
+        "save",
+        "promote_recent",
+        "apply",
+        "remove"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "c19e7bd92e7f3a95b3cd0a57d6a2cde04f82e0bbcb9bd8a0d63957cdf86d922a"
+    },
+    {
+      "name": "ae_marker",
+      "actions": [
+        "list",
+        "add",
+        "remove",
+        "nearest",
+        "snap"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "8b1419dbe20cced4708af1558781f67fbfa67f0daea7a8b6c1a1fca66f7306b2"
+    },
+    {
+      "name": "ae_mask",
+      "actions": [
+        "list",
+        "add",
+        "set",
+        "path_get",
+        "path_set",
+        "keyframes",
+        "remove"
+      ],
+      "required": [
+        "action",
+        "layer"
+      ],
+      "schemaSha256": "7db69d03f89c14df244c580f3f09f342bd2b30c4645d575c174fa986806594ac"
+    },
+    {
+      "name": "ae_preset",
+      "actions": [
+        "list",
+        "search",
+        "apply"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "4a38dae14059da8360f9e2251d52d04ea2444c801c73feae014f1266ac83c84a"
+    },
+    {
+      "name": "ae_project",
+      "actions": [
+        "info",
+        "save",
+        "snapshot",
+        "snapshots_list",
+        "revert",
+        "reload_jsx"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "4c99d15e3320f9cb0947a6b4ad9e5e88f0c4d3b0a532bd7a7721b327b7ef5d3f"
+    },
+    {
+      "name": "ae_property",
+      "actions": [
+        "get",
+        "set",
+        "tree",
+        "separate"
+      ],
+      "required": [
+        "action",
+        "layer"
+      ],
+      "schemaSha256": "6b5c6fc761a29910ed09271b8bf02eb6b75983d799501975255cf9a68fd623d3"
+    },
+    {
+      "name": "ae_render_queue",
+      "actions": [
+        "list",
+        "add",
+        "item_set",
+        "remove",
+        "control",
+        "templates",
+        "mogrt_param",
+        "mogrt_export"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "65fc1942eaec952abaa698c47f11e72f820693b9e280a9f8a6a9a36c7de5bc57"
+    },
+    {
+      "name": "ae_render_visual",
+      "actions": [
+        "frame",
+        "contact_sheet",
+        "crop",
+        "sample_pixels",
+        "preview_video",
+        "onion_skin",
+        "alpha_view",
+        "compare_ref",
+        "clipboard"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "90a609dff986e218c5d9d1628b0b07a45aa2b1daeaba81900a4392659afb856d"
+    },
+    {
+      "name": "ae_shape",
+      "actions": [
+        "inspect",
+        "add_group",
+        "add_element",
+        "path_get",
+        "path_set",
+        "operator_add",
+        "operator_set",
+        "explode_groups"
+      ],
+      "required": [
+        "action",
+        "layer"
+      ],
+      "schemaSha256": "56fa459bb09c56e9d8ebd6b088b2c70c0c88efbffd6f523758354d2c07598b2a"
+    },
+    {
+      "name": "ae_status",
+      "actions": [],
+      "required": [],
+      "schemaSha256": "55b93ce8001501f7ded423899279d6eaf81956b885f742b498da3142467fe36b"
+    },
+    {
+      "name": "ae_text",
+      "actions": [
+        "get",
+        "set",
+        "axis_add",
+        "animator_list",
+        "animator_add",
+        "selector_set"
+      ],
+      "required": [
+        "action",
+        "layer"
+      ],
+      "schemaSha256": "439d7bdb09dc8e4e2a689b8013ab9f5eed79d333527c2c333f78405f21ad288d"
+    }
+  ],
+  "hostOps": [
+    {
+      "op": "app_cache",
+      "readOnly": false
+    },
+    {
+      "op": "app_command",
+      "readOnly": false
+    },
+    {
+      "op": "app_restart",
+      "readOnly": false
+    },
+    {
+      "op": "app_settings",
+      "readOnly": false
+    },
+    {
+      "op": "app_viewer",
+      "readOnly": false
+    },
+    {
+      "op": "asset_import",
+      "readOnly": false
+    },
+    {
+      "op": "audio_apply_envelope",
+      "readOnly": false
+    },
+    {
+      "op": "audio_import_subtitles",
+      "readOnly": false
+    },
+    {
+      "op": "audio_layer_sources",
+      "readOnly": true
+    },
+    {
+      "op": "batch_run",
+      "readOnly": false
+    },
+    {
+      "op": "comp_check",
+      "readOnly": true
+    },
+    {
+      "op": "comp_create",
+      "readOnly": false
+    },
+    {
+      "op": "comp_info",
+      "readOnly": true
+    },
+    {
+      "op": "comp_list",
+      "readOnly": true
+    },
+    {
+      "op": "comp_modify",
+      "readOnly": false
+    },
+    {
+      "op": "comp_slice_screens",
+      "readOnly": false
+    },
+    {
+      "op": "comp_time_get",
+      "readOnly": true
+    },
+    {
+      "op": "comp_time_set",
+      "readOnly": false
+    },
+    {
+      "op": "effect_add",
+      "readOnly": false
+    },
+    {
+      "op": "effect_copy",
+      "readOnly": false
+    },
+    {
+      "op": "effect_list",
+      "readOnly": true
+    },
+    {
+      "op": "effect_probe_enum",
+      "readOnly": false
+    },
+    {
+      "op": "effect_remove",
+      "readOnly": false
+    },
+    {
+      "op": "effect_reorder",
+      "readOnly": false
+    },
+    {
+      "op": "effect_set",
+      "readOnly": false
+    },
+    {
+      "op": "expression_autofix",
+      "readOnly": false
+    },
+    {
+      "op": "expression_clear",
+      "readOnly": false
+    },
+    {
+      "op": "expression_set",
+      "readOnly": false
+    },
+    {
+      "op": "expression_validate",
+      "readOnly": true
+    },
+    {
+      "op": "footage_import",
+      "readOnly": false
+    },
+    {
+      "op": "footage_import_folder",
+      "readOnly": false
+    },
+    {
+      "op": "footage_interpret",
+      "readOnly": false
+    },
+    {
+      "op": "footage_missing",
+      "readOnly": true
+    },
+    {
+      "op": "footage_proxy",
+      "readOnly": false
+    },
+    {
+      "op": "footage_reload",
+      "readOnly": false
+    },
+    {
+      "op": "footage_replace",
+      "readOnly": false
+    },
+    {
+      "op": "guide_add",
+      "readOnly": false
+    },
+    {
+      "op": "guide_list",
+      "readOnly": true
+    },
+    {
+      "op": "guide_remove",
+      "readOnly": false
+    },
+    {
+      "op": "guide_set",
+      "readOnly": false
+    },
+    {
+      "op": "item_activate",
+      "readOnly": false
+    },
+    {
+      "op": "item_organize",
+      "readOnly": false
+    },
+    {
+      "op": "item_remove",
+      "readOnly": false
+    },
+    {
+      "op": "item_rename",
+      "readOnly": false
+    },
+    {
+      "op": "item_set",
+      "readOnly": false
+    },
+    {
+      "op": "keyframe_clear",
+      "readOnly": false
+    },
+    {
+      "op": "keyframe_copy",
+      "readOnly": false
+    },
+    {
+      "op": "keyframe_ease",
+      "readOnly": false
+    },
+    {
+      "op": "keyframe_edit",
+      "readOnly": false
+    },
+    {
+      "op": "keyframe_get",
+      "readOnly": true
+    },
+    {
+      "op": "keyframe_offset",
+      "readOnly": false
+    },
+    {
+      "op": "keyframe_reverse",
+      "readOnly": false
+    },
+    {
+      "op": "keyframe_scale_timing",
+      "readOnly": false
+    },
+    {
+      "op": "keyframe_set",
+      "readOnly": false
+    },
+    {
+      "op": "keyframe_tangent",
+      "readOnly": false
+    },
+    {
+      "op": "layer_center_anchor",
+      "readOnly": false
+    },
+    {
+      "op": "layer_create",
+      "readOnly": false
+    },
+    {
+      "op": "layer_duplicate",
+      "readOnly": false
+    },
+    {
+      "op": "layer_info",
+      "readOnly": true
+    },
+    {
+      "op": "layer_precompose",
+      "readOnly": false
+    },
+    {
+      "op": "layer_remove",
+      "readOnly": false
+    },
+    {
+      "op": "layer_reorder",
+      "readOnly": false
+    },
+    {
+      "op": "layer_set",
+      "readOnly": false
+    },
+    {
+      "op": "layer_stagger",
+      "readOnly": false
+    },
+    {
+      "op": "layer_time_remap",
+      "readOnly": false
+    },
+    {
+      "op": "layer_track_matte",
+      "readOnly": false
+    },
+    {
+      "op": "marker_add",
+      "readOnly": false
+    },
+    {
+      "op": "marker_batch_add",
+      "readOnly": false
+    },
+    {
+      "op": "marker_list",
+      "readOnly": true
+    },
+    {
+      "op": "marker_nearest",
+      "readOnly": true
+    },
+    {
+      "op": "marker_remove",
+      "readOnly": false
+    },
+    {
+      "op": "marker_snap",
+      "readOnly": false
+    },
+    {
+      "op": "mask_add",
+      "readOnly": false
+    },
+    {
+      "op": "mask_keyframes",
+      "readOnly": false
+    },
+    {
+      "op": "mask_list",
+      "readOnly": true
+    },
+    {
+      "op": "mask_path_get",
+      "readOnly": true
+    },
+    {
+      "op": "mask_path_set",
+      "readOnly": false
+    },
+    {
+      "op": "mask_remove",
+      "readOnly": false
+    },
+    {
+      "op": "mask_set",
+      "readOnly": false
+    },
+    {
+      "op": "mogrt_export",
+      "readOnly": false
+    },
+    {
+      "op": "mogrt_param",
+      "readOnly": false
+    },
+    {
+      "op": "panel_apply_expr_selected",
+      "readOnly": false
+    },
+    {
+      "op": "panel_capture_expr_selected",
+      "readOnly": true
+    },
+    {
+      "op": "panel_scan_comp_expressions",
+      "readOnly": true
+    },
+    {
+      "op": "panel_toggle_comp_expr",
+      "readOnly": false
+    },
+    {
+      "op": "preset_apply",
+      "readOnly": false
+    },
+    {
+      "op": "project_info",
+      "readOnly": true
+    },
+    {
+      "op": "project_open",
+      "readOnly": false
+    },
+    {
+      "op": "project_save",
+      "readOnly": false
+    },
+    {
+      "op": "project_snapshot_prep",
+      "readOnly": false
+    },
+    {
+      "op": "property_get",
+      "readOnly": true
+    },
+    {
+      "op": "property_separate",
+      "readOnly": false
+    },
+    {
+      "op": "property_set",
+      "readOnly": false
+    },
+    {
+      "op": "property_tree",
+      "readOnly": true
+    },
+    {
+      "op": "render_bypass_restore",
+      "readOnly": true
+    },
+    {
+      "op": "render_frame",
+      "readOnly": true
+    },
+    {
+      "op": "render_risk_scan",
+      "readOnly": true
+    },
+    {
+      "op": "rq_add",
+      "readOnly": false
+    },
+    {
+      "op": "rq_control",
+      "readOnly": false
+    },
+    {
+      "op": "rq_item_set",
+      "readOnly": false
+    },
+    {
+      "op": "rq_list",
+      "readOnly": true
+    },
+    {
+      "op": "rq_remove",
+      "readOnly": false
+    },
+    {
+      "op": "rq_templates",
+      "readOnly": true
+    },
+    {
+      "op": "scene3d_camera_set",
+      "readOnly": false
+    },
+    {
+      "op": "scene3d_hybrid_precomp",
+      "readOnly": false
+    },
+    {
+      "op": "scene3d_info",
+      "readOnly": true
+    },
+    {
+      "op": "scene3d_light_set",
+      "readOnly": false
+    },
+    {
+      "op": "scene3d_link_camera",
+      "readOnly": false
+    },
+    {
+      "op": "scene3d_material_set",
+      "readOnly": false
+    },
+    {
+      "op": "scene3d_renderer_set",
+      "readOnly": false
+    },
+    {
+      "op": "shape_add_element",
+      "readOnly": false
+    },
+    {
+      "op": "shape_add_group",
+      "readOnly": false
+    },
+    {
+      "op": "shape_explode_groups",
+      "readOnly": false
+    },
+    {
+      "op": "shape_inspect",
+      "readOnly": true
+    },
+    {
+      "op": "shape_operator_add",
+      "readOnly": false
+    },
+    {
+      "op": "shape_operator_set",
+      "readOnly": false
+    },
+    {
+      "op": "shape_path_get",
+      "readOnly": true
+    },
+    {
+      "op": "shape_path_set",
+      "readOnly": false
+    },
+    {
+      "op": "status",
+      "readOnly": true
+    },
+    {
+      "op": "text_animator_add",
+      "readOnly": false
+    },
+    {
+      "op": "text_animator_list",
+      "readOnly": true
+    },
+    {
+      "op": "text_axis_add",
+      "readOnly": false
+    },
+    {
+      "op": "text_get",
+      "readOnly": true
+    },
+    {
+      "op": "text_selector_set",
+      "readOnly": false
+    },
+    {
+      "op": "text_set",
+      "readOnly": false
+    }
+  ]
+}

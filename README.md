@@ -9,11 +9,13 @@ An MCP server + CEP panel for professional motion design: build comps, animate, 
 >
 > ![contact sheet](docs/media/contact-sheet.jpg)
 
-**Status:** v0.3.1 preview · Windows 11 + After Effects 2025–2027 tested · macOS code paths written but **not yet verified on hardware** · MIT
+**Status:** v0.3.2 · Historical host testing: Windows 11 + After Effects 2025–2027 · macOS code paths written but **not yet verified on hardware** · MIT
 
 📖 **使用指南（中文）：[docs/GUIDE.zh-CN.md](docs/GUIDE.zh-CN.md)**
 
 ---
+
+0.3.2 consolidates queue/keyframe/render fixes, contract tests and Skill alignment, replaces property path resolution independently, and corrects licensing. No creative tools were added. See [CHANGELOG](CHANGELOG.md) and [property addressing](docs/PROPERTY-PATHS.md). This release was validated offline; earlier host results are not a new AE run.
 
 ## Why another AE MCP?
 
@@ -48,6 +50,7 @@ AI client ⇄ MCP (stdio | Streamable HTTP) ⇄ Node server ⇄ HTTP + token (12
 git clone https://github.com/panlus/ae-mcp-studio.git
 cd ae-mcp-studio
 npm install
+# Obtain and verify Adobe CSInterface first: THIRD_PARTY_NOTICES.md
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1   # macOS: bash ./scripts/install.sh
 ```
 
@@ -112,4 +115,4 @@ Created by Panlus Jing with AI pair-programming. Architecture and agent-workflow
 
 ## License
 
-[MIT](LICENSE) © 2026 Panlus Jing
+[MIT](LICENSE) © 2026 Panlus Jing for project-owned code; [third-party terms](THIRD_PARTY_NOTICES.md) remain separate.

@@ -19,6 +19,26 @@ function escapeXml(str) {
     .replace(/"/g, "&quot;");
 }
 
+async function validatePng(filePath) {
+  const bytes = fs.readFileSync(filePath);
+  if (!bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ||
+      !bytes.subarray(-12).equals(Buffer.from([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]))) {
+    throw new Error("Incomplete or invalid PNG");
+  }
+  await sharp(bytes, { failOn: "warning" }).raw().toBuffer();
+  return bytes.length;
+}
+
+// Seconds are relative to the comp, independent of the displayed start timecode.
+export function resolveFrameTime(comp, time = comp.time ?? 0) {
+  const frameDuration = comp.frameDuration || 1 / (comp.frameRate || 30);
+  const lastFrame = Math.max(0, Math.ceil((comp.duration ?? Infinity) / frameDuration - 1e-7) - 1);
+  if (!Number.isFinite(Number(time))) throw new Error("Invalid frame time");
+  const frameIndex = Math.max(0, Math.min(lastFrame, Math.floor(Number(time) / frameDuration + 1e-7)));
+  const startFrame = comp.displayStartFrame ?? Math.round((comp.displayStartTime || 0) / frameDuration);
+  return { time: frameIndex * frameDuration, frameIndex, aerenderFrame: startFrame + frameIndex };
+}
+
 export async function waitForFileStable(filePath, timeoutMs = 60000) {
   const deadline = Date.now() + timeoutMs;
   let lastSize = -1;
@@ -30,7 +50,9 @@ export async function waitForFileStable(filePath, timeoutMs = 60000) {
       if (stat.size > 0) {
         if (stat.size === lastSize) {
           stableCount++;
-          if (stableCount >= 2) return stat.size;
+          if (stableCount >= 2) {
+            try { return await validatePng(filePath); } catch { /* A paused write is not a complete PNG. */ }
+          }
         } else {
           lastSize = stat.size;
           stableCount = 0;
@@ -609,7 +631,8 @@ export async function buildPreviewVideo({
   if (mode === "aerender") {
     if (!aerenderPath) throw new Error("aerender binary not found");
     if (!projectPath || !compName) throw new Error("aerender mode requires projectPath and compName");
-    const tmpRaw = path.join(os.tmpdir(), `ae-studio-aerender-${Date.now()}.mov`);
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ae-studio-aerender-"));
+    const tmpRaw = path.join(tmpDir, "preview.mov");
     const aeArgs = ["-project", projectPath, "-comp", compName];
     if (startFrame !== undefined) aeArgs.push("-s", String(startFrame));
     if (endFrame !== undefined) aeArgs.push("-e", String(endFrame));
@@ -635,7 +658,7 @@ export async function buildPreviewVideo({
       );
       return { outPath, mode: "aerender", width: targetW, sizeBytes: fs.statSync(outPath).size };
     } finally {
-      try { if (fs.existsSync(tmpRaw)) fs.unlinkSync(tmpRaw); } catch {}
+      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
     }
   }
 
@@ -655,7 +678,7 @@ export async function buildPreviewVideo({
     ],
     { timeout: timeoutMs, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }
   );
-  return { outPath, mode: "frames", fps: fps || 8, width: targetW, sizeBytes: fs.statSync(outPath).size };
+  return { outPath, mode: "frames", fps: fps || 8, hasAudio: false, width: targetW, sizeBytes: fs.statSync(outPath).size };
 }
 
 /**
@@ -672,6 +695,10 @@ export async function renderFramesWithAerender({
   projectPath,
   compName,
   frameRate = 30,
+  frameDuration,
+  duration,
+  displayStartTime = 0,
+  displayStartFrame,
   items,
   timeoutMs = 300000,
   perFrameThreshold = 3,
@@ -682,8 +709,8 @@ export async function renderFramesWithAerender({
   if (!ffmpegPath) throw new Error("ffmpeg binary not found; required to extract aerender frames");
   if (!projectPath || !compName) throw new Error("renderFramesWithAerender requires projectPath and compName");
   if (!items || items.length === 0) return { engine: "aerender", runs: 0, frames: [] };
-  const fps = Number(frameRate) || 30;
-  const frames = items.map((it) => Math.max(0, Math.round(Number(it.time || 0) * fps)));
+  const comp = { frameRate, frameDuration, duration, displayStartTime, displayStartFrame };
+  const frames = items.map((it) => resolveFrameTime(comp, it.time).aerenderFrame);
   const runs = [];
   if (frames.length <= perFrameThreshold) {
     frames.forEach((f, i) => runs.push({ s: f, e: f, picks: [{ idx: i, offset: 0 }] }));
@@ -725,9 +752,14 @@ export async function renderFramesWithAerender({
         ["-y", "-v", "error", "-i", src, "-vf", `select='${offsets.map((o) => `eq(n,${o})`).join("+")}'`, "-fps_mode", "passthrough", pattern],
         { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }
       );
+      const validated = new Set();
       for (const pick of run.picks) {
         const picked = path.join(tmpDir, `${base}_pick_${String(offsets.indexOf(pick.offset) + 1).padStart(4, "0")}.png`);
         if (!fs.existsSync(picked)) throw new Error(`ffmpeg failed to extract frame ${frames[pick.idx]} from aerender output`);
+        if (!validated.has(picked)) {
+          await validatePng(picked);
+          validated.add(picked);
+        }
         const outPath = items[pick.idx].path;
         fs.mkdirSync(path.dirname(outPath), { recursive: true });
         fs.copyFileSync(picked, outPath);

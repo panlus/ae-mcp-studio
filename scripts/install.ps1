@@ -10,6 +10,14 @@ if (-not (Test-Path $CepSource)) {
   throw "CEP source directory not found: $CepSource"
 }
 
+$AdobeLibrary = Join-Path $CepSource "lib/CSInterface.js"
+if (-not (Test-Path -LiteralPath $AdobeLibrary -PathType Leaf)) {
+  throw "Obtain Adobe CSInterface v11 directly from Adobe first; see THIRD_PARTY_NOTICES.md. No settings changed."
+}
+if ((Get-FileHash -LiteralPath $AdobeLibrary -Algorithm SHA256).Hash -ne "D940CBC991553B4885D1B3B04D99C17F448041A738A12CC0B24CE688ACE2D263") {
+  throw "Unexpected Adobe library checksum; see THIRD_PARTY_NOTICES.md. No settings changed."
+}
+
 Write-Output "1. Enabling Adobe CEP PlayerDebugMode (CSXS.10 - CSXS.30)..."
 10..30 | ForEach-Object {
   $regPath = "HKCU:\Software\Adobe\CSXS.$_"

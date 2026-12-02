@@ -1,9 +1,9 @@
+import "./support/isolation.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { findFfmpeg } from "../platform/index.mjs";
 import {
   analyzeMultiBandBeats,
   decodeAudioToMonoFloat32,
@@ -35,7 +35,7 @@ function writePcmWav(filePath, samples, sampleRate = 44100) {
   fs.writeFileSync(filePath, buf);
 }
 
-test("audio service analyzes multi-band beats, extracts envelope, and decodes WAV via ffmpeg", async () => {
+function pulseFixture() {
   const sr = 44100;
   const dur = 3.0;
   const n = Math.floor(sr * dur);
@@ -58,6 +58,11 @@ test("audio service analyzes multi-band beats, extracts envelope, and decodes WA
     }
   }
 
+  return { samples, sr };
+}
+
+test("audio service analyzes known synthetic beats and envelope", () => {
+  const { samples, sr } = pulseFixture();
   const beatsRes = analyzeMultiBandBeats(samples, { sampleRate: sr, sensitivity: 0.6 });
   assert.ok(beatsRes.bands.low.length >= 4, `Expected >=4 low peaks, got ${beatsRes.bands.low}`);
   assert.ok(beatsRes.bands.high.length >= 2, `Expected >=2 high peaks, got ${beatsRes.bands.high}`);
@@ -73,8 +78,20 @@ test("audio service analyzes multi-band beats, extracts envelope, and decodes WA
   assert.ok(env.keyCount >= 25);
   assert.ok(env.keys.every((k) => k.v >= 100 && k.v <= 120));
 
-  const ffmpegPath = await findFfmpeg();
-  if (ffmpegPath) {
+  // Real decoding is an explicit integration layer; never auto-discover a binary here.
+  for (const expected of [0.5, 1, 1.5, 2, 2.5]) {
+    assert.ok(beatsRes.bands.low.some(t => Math.abs(t - expected) < 0.1), `Missing low pulse at ${expected}`);
+  }
+  const silence = analyzeMultiBandBeats(new Float32Array(sr * 3), { sampleRate: sr, sensitivity: 0.6 });
+  assert.equal(silence.bands.low.length, 0, "Silence must not produce low-band peaks");
+});
+
+test("FFmpeg WAV decode integration", { skip: "WP-00: no explicit isolated FFmpeg runner/binary; no discovery or external process executed" }, async () => {
+  // Retains the historical decode assertions as a reviewable opt-in recipe.
+  // Requires a separately authorized runner; this test never reads an environment path.
+  const ffmpegPath = null;
+  const { samples, sr } = pulseFixture();
+  if (!ffmpegPath) throw new Error("Supply a verified runner and synthetic pulse fixture before enabling");
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ae-studio-aud-test-"));
     try {
       const wavPath = path.join(tmpDir, "beat120.wav");
@@ -86,7 +103,6 @@ test("audio service analyzes multi-band beats, extracts envelope, and decodes WA
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  }
 });
 
 test("subtitle parser handles SRT and LRC (multi-tag & offset) accurately", () => {

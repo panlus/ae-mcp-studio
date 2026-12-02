@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<ExtensionManifest Version="10.0" ExtensionBundleId="com.aemcp.studio" ExtensionBundleVersion="0.3.1">
+<ExtensionManifest Version="10.0" ExtensionBundleId="com.aemcp.studio" ExtensionBundleVersion="0.3.2">
   <ExtensionList>
-    <Extension Id="com.aemcp.studio.panel" Version="0.3.1"/>
+    <Extension Id="com.aemcp.studio.panel" Version="0.3.2"/>
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.2 — 2026-12-03
+
+- Fix queue timeout/disconnect/late callback handling and explicit manual force release.
+- Validate keyframe writes before clearing; preserve native key behavior, selected-segment easing, Bezier endpoint tangents and color ease dimensions/speed. Reject same-composition light synchronization before writes.
+- Validate PNG completion, resolve frame positions consistently, preserve capped-preview duration, reject dirty disk-render projects, and restore temporary bypass state per request.
+- Independently replace core property addressing under the existing tool schemas; add focused contract tests and align the ExtendScript Skill notes. No creative tools added.
+- Restore the complete standard MIT grant for project code. Separate Adobe prerequisite acquisition/terms and preserve third-party notices.
+- Keep performance assertions; use a 120s performance-only process deadline after a successful 61.8s standalone baseline (other layers remain 45s).
+- Validation evidence is offline Node/VM/mock/synthetic media testing. Historical AE 27 results are not a new host verification. Adobe CSInterface is excluded from the release tree; obtain it directly from Adobe as described in THIRD_PARTY_NOTICES.md.
+
 ## 0.3.1 — 2026-12-01
 
 ### Added
