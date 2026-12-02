@@ -1,10 +1,20 @@
 # After Effects MCP Studio 使用指南
 
-[中文 README](../README.zh-CN.md) | [English README](../README.md)
+[简体中文 README](../README.md) | [English README](../README.en.md)
 
 > 适用版本 v0.3.2｜实测环境：Windows 11 + After Effects 2025–2027（v0.3.2 已在 AE 2027 隔离无界面环境复测属性解析与关键帧核心链路）｜macOS 尚未实机验证
 
 这个工具让 AI 助手（Claude、Gemini、Codex 或任何支持 MCP 的客户端）直接操作你正在使用的 After Effects：建合成、做动画、写表达式、按音乐卡点、调用本地素材包，并且**自己出图检查结果**。
+
+> [!IMPORTANT]
+> **首次使用必做：开启 AE 脚本文件写入权限**
+>
+> - **Windows**：`编辑 → 首选项 → 脚本和表达式`（英文版：`Edit → Preferences → Scripting & Expressions`）
+> - **macOS**：`After Effects → 设置/首选项 → 脚本和表达式`（英文版：`After Effects → Settings / Preferences → Scripting & Expressions`）
+>
+> 务必勾选 **「允许脚本写入文件和访问网络」**（`Allow Scripts to Write Files and Access Network`），点「确定」（必要时重启 AE）。
+>
+> 不勾选这项时，`ae_status` 看起来仍能连接，但一到出图检查（`ae_render_visual`）、保存/另存工程或添加渲染队列输出就会报错或弹出权限拦截窗口。
 
 ---
 
@@ -14,7 +24,7 @@
 - Node.js 18 以上（推荐 22/24）
 - After Effects 2025 以上
 - `ffmpeg` 在 PATH 里（音频分析、预览视频需要；Windows 可用 `winget install Gyan.FFmpeg`）
-- AE 里打开：**编辑 → 首选项 → 脚本和表达式 → 允许脚本写入文件和访问网络**
+- 按上方提示在 AE 中开启 **「允许脚本写入文件和访问网络」**
 
 ### 1.2 安装面板与服务
 ```powershell
@@ -125,6 +135,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 | 现象 | 处理 |
 |---|---|
 | `BRIDGE_NOT_RUNNING` | AE 里没打开 **AE MCP Studio** 面板，或面板被关掉了 |
+| `ae_status` 已连接，但一出图（`ae_render_visual`）或保存工程就报错/弹窗 | 检查 AE 是否已勾选 **「允许脚本写入文件和访问网络」**（见顶部必做提示） |
+| 运行 `install.ps1` / `install.sh` 报错缺少 `CSInterface.js` 或哈希不匹配 | 按 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 从 Adobe 官方下载固定版本放到 `cep/lib/CSInterface.js` 后重跑安装器 |
 | `ExtendScript timeout … blocked by a modal dialog` | 看 AE 有没有弹窗；用 `ae_dialog(action="detect")` 读取弹窗标题；如果看不到窗口、AE 也不响应，就是卡死了，强制结束 AE 后重开（重要操作前先存盘或快照） |
 | `GUI_HAZARD_RENDER_BLOCKED` / `GUI_HAZARD_EFFECT` | 合成里有危险名单中的插件，见第 4 节 |
 | `AERENDER_NEEDS_SAVE` | aerender 读的是磁盘上的 `.aep`，先 `ae_project(action="save")` |
