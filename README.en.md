@@ -46,17 +46,19 @@ AI client ⇄ MCP (stdio | Streamable HTTP) ⇄ Node server ⇄ HTTP + token (12
 
 ## Quick start
 
-**Requirements:** Node.js 18+ (tested 24), After Effects 2025+, `ffmpeg` on PATH (audio + previews). **Important in AE:** enable *Preferences → Scripting & Expressions → Allow Scripts to Write Files and Access Network*.
+> **New to CLI / coding?** Open [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md) (Chinese) to copy a single setup or update prompt for your local AI agent (DeepSeek Harness, Antigravity, Cursor, Codex, Claude Code, etc.).
+
+**Requirements:** Node.js 18+ (tested 24), After Effects 2025+, `ffmpeg` on PATH (optional: audio analysis + MP4 previews). **Important in AE:** enable *Preferences → Scripting & Expressions → Allow Scripts to Write Files and Access Network*.
 
 ```powershell
 git clone https://github.com/panlus/ae-mcp-studio.git
 cd ae-mcp-studio
-npm install
-# Obtain and verify Adobe CSInterface first: THIRD_PARTY_NOTICES.md
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1   # macOS: bash ./scripts/install.sh
 ```
 
-The installer enables CEP `PlayerDebugMode` (the panel is unsigned), links `cep/` into the CEP extensions folder and links the craft skill into `~/.agents/skills/`. Restart AE and open **Window → Extensions → AE MCP Studio** — the panel starts the bridge.
+The installer checks your environment, installs dependencies if needed, enables CEP `PlayerDebugMode` (the panel is unsigned), links `cep/` into the CEP extensions folder, and links the craft skill into `~/.agents/skills/`. The panel uses the native AE CEP runtime directly and no longer requires downloading Adobe `CSInterface.js`. Restart AE and open **Window → Extensions → AE MCP Studio** — the panel starts the bridge, supports live EN / 中文 switching, and highlights missing AE scripting permissions.
+
+To update later, run `scripts/update.ps1` (macOS: `bash ./scripts/update.sh`).
 
 Add the server to your MCP client:
 
@@ -111,7 +113,7 @@ JSX changes hot-reload from the panel (**Reload JSX**) or via `ae_project(action
 Created by Panlus Jing with AI pair-programming. Architecture and agent-workflow design were informed by studying the open-source MCP and After Effects automation community, including [Dakkshin/after-effects-mcp](https://github.com/Dakkshin/after-effects-mcp), [kumoproductions/mcp-aftereffects](https://github.com/kumoproductions/mcp-aftereffects), [Engine-Room-Games/after-effects-mcp](https://github.com/Engine-Room-Games/after-effects-mcp), and [figma/mcp-server-guide](https://github.com/figma/mcp-server-guide).
 
 ### Third-party notices
-- `cep/lib/CSInterface.js` — local prerequisite obtained directly from Adobe [CEP-Resources](https://github.com/Adobe-CEP/CEP-Resources) under Adobe's terms (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+- The CEP panel calls the native Adobe CEP runtime (`window.__adobe_cep__`) directly and does not bundle or require downloading Adobe `CSInterface.js` (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 - [`cep/jsx/vendor/json2.js`](cep/jsx/vendor/json2.js) — Douglas Crockford (Public Domain).
 - Core Node dependencies: `@modelcontextprotocol/sdk`, `zod`, `sharp`, `fft.js`, `music-tempo`, `srt-parser-2`.
 

@@ -14,7 +14,7 @@
 
 **状态：** v0.3.2 · Windows 11 + After Effects 2025–2027（v0.3.2 属性寻址与关键帧修复已在 AE 2027 `27.0x78` 无界面隔离环境实测通过）· macOS 代码路径已编写但**尚未在真机硬件验证** · MIT
 
-📖 **完整中文使用指南：[docs/GUIDE.zh-CN.md](docs/GUIDE.zh-CN.md)**
+📖 **完整中文使用指南：[docs/GUIDE.zh-CN.md](docs/GUIDE.zh-CN.md)** · 🤖 **零基础 / AI 助手一键部署与更新提示词：[docs/AGENT-SETUP.md](docs/AGENT-SETUP.md)**
 
 ---
 
@@ -47,17 +47,19 @@ AI 客户端 ⇄ MCP (stdio | Streamable HTTP) ⇄ Node 服务端 ⇄ HTTP + Tok
 
 ## 快速开始
 
-**环境要求：** Node.js 18+（已测试 22/24）、After Effects 2025+、`PATH` 中包含 `ffmpeg`（音频分析与预览视频需要）。**AE 必做设置：** 务必开启 **首选项 → 脚本和表达式 → 允许脚本写入文件和访问网络**（`Allow Scripts to Write Files and Access Network`），详见[中文使用指南](docs/GUIDE.zh-CN.md)。
+> **不懂代码或命令行？** 直接打开 **[新手 AI 辅助部署与更新指南](docs/AGENT-SETUP.md)**，复制一整段提示词发给你的本地 AI 助手（DeepSeek Harness / Antigravity / Cursor / Codex / Claude Code 等），由它自动完成环境检查、安装、MCP 配置与后续更新。
+
+**环境要求：** Node.js 18+（已测试 22/24）、After Effects 2025+、`PATH` 中包含 `ffmpeg`（可选，仅音频分析与 MP4 预览需要）。**AE 必做设置：** 务必开启 **首选项 → 脚本和表达式 → 允许脚本写入文件和访问网络**（`Allow Scripts to Write Files and Access Network`），详见[中文使用指南](docs/GUIDE.zh-CN.md)。
 
 ```powershell
 git clone https://github.com/panlus/ae-mcp-studio.git
 cd ae-mcp-studio
-npm install
-# 请先按 THIRD_PARTY_NOTICES.md 从 Adobe 官方获取并校验 CSInterface.js：
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1   # macOS: bash ./scripts/install.sh
 ```
 
-安装脚本会开启 CEP `PlayerDebugMode`（因面板未签名），将 `cep/` 链接至系统的 CEP 扩展目录，并将工艺手册链接至 `~/.agents/skills/`。安装前脚本会先校验本地 `cep/lib/CSInterface.js` 的 SHA-256。重启 AE 后打开 **窗口 → 扩展 → AE MCP Studio**，面板启动即开启本地桥接服务。
+安装脚本会自动检查环境、按需安装依赖、开启 CEP `PlayerDebugMode`（因面板未签名），将 `cep/` 链接至系统的 CEP 扩展目录，并将工艺手册链接至 `~/.agents/skills/`（面板直接调用 AE CEP 运行时原生接口，**无需手动下载 `CSInterface.js`**）。重启 AE 后打开 **窗口 → 扩展 → AE MCP Studio**，面板右上角支持一键切换 **中 / EN**，顶部也会自动检测脚本写入权限是否开启。
+
+后续更新代码只需运行 `scripts/update.ps1`（macOS：`bash ./scripts/update.sh`）或直接发更新提示词给 AI 助手。
 
 在你的 MCP 客户端配置中添加服务端：
 
@@ -112,7 +114,7 @@ node scripts/aerender-frames-smoke.mjs <project.aep> <comp> 0 0.5   # 不开 AE 
 由 Panlus Jing 联合 AI 结对编程构建。架构与 Agent 工作流设计吸收并参考了开源 MCP 及 After Effects 自动化社区的公开经验，包括 [Dakkshin/after-effects-mcp](https://github.com/Dakkshin/after-effects-mcp)、[kumoproductions/mcp-aftereffects](https://github.com/kumoproductions/mcp-aftereffects)、[Engine-Room-Games/after-effects-mcp](https://github.com/Engine-Room-Games/after-effects-mcp) 与 [figma/mcp-server-guide](https://github.com/figma/mcp-server-guide)。
 
 ### 第三方声明
-- `cep/lib/CSInterface.js` — 本地前置依赖，请按 Adobe 协议条款直接从 Adobe [CEP-Resources](https://github.com/Adobe-CEP/CEP-Resources) 获取（详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+- AE CEP 面板直接调用 Adobe CEP 运行时原生接口（`window.__adobe_cep__`），不再依赖或要求手动下载 `CSInterface.js`（详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 - [`cep/jsx/vendor/json2.js`](cep/jsx/vendor/json2.js) — Douglas Crockford（Public Domain）。
 - 核心 Node 依赖：`@modelcontextprotocol/sdk`、`zod`、`sharp`、`fft.js`、`music-tempo`、`srt-parser-2`。
 

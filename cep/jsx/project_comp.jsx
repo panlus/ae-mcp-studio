@@ -16,11 +16,20 @@ AEMCP_STUDIO.registerOp("status", function () {
             numLayers: act.numLayers
         };
     }
+    var allowFilesNetwork = null;
+    try {
+        if (app.preferences && typeof app.preferences.getPrefAsLong === "function") {
+            allowFilesNetwork = app.preferences.getPrefAsLong("Main Pref Section", "Pref_SCRIPTING_FILE_NETWORK_SECURITY") === 1;
+        }
+    } catch (ePref) {
+        allowFilesNetwork = null;
+    }
     return {
         studioVersion: AEMCP_STUDIO.version,
         aeVersion: app.version,
         buildName: app.buildName,
         isoLanguage: app.isoLanguage,
+        scriptingFileNetworkEnabled: allowFilesNetwork,
         projectFile: (p && p.file) ? p.file.fsName : null,
         dirty: p ? !!p.dirty : false,
         numItems: p ? p.numItems : 0,

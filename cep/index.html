@@ -48,6 +48,33 @@
     .brand { display: flex; align-items: baseline; gap: 6px; }
     .brand h1 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.2px; }
     .brand .ver { font-family: var(--mono); font-size: 10px; color: var(--muted); }
+    .header-right { display: flex; align-items: center; gap: 6px; }
+    .lang-btn {
+      padding: 2px 6px;
+      font-size: 10px;
+      font-family: var(--mono);
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      min-width: 28px;
+    }
+    .lang-btn:hover { color: var(--text); border-color: var(--accent); }
+    .perm-banner {
+      display: none;
+      background: rgba(229, 169, 60, 0.14);
+      border: 1px solid rgba(229, 169, 60, 0.65);
+      color: #f6d38b;
+      border-radius: 4px;
+      padding: 6px 8px;
+      font-size: 11px;
+      line-height: 1.45;
+      flex-shrink: 0;
+    }
+    .perm-banner.show { display: block; }
+    .v.ok { color: var(--ok); }
+    .v.err { color: var(--err); }
+    .v.warn { color: var(--warn); }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -304,47 +331,53 @@
         <h1>AE MCP Studio</h1>
         <span class="ver" id="appVer">v0.3.2</span>
       </div>
-      <div id="statusPill" class="pill"><span class="dot"></span><span id="statusText">INIT</span></div>
+      <div class="header-right">
+        <button id="btnLang" class="lang-btn" title="Switch Language / 切换语言">EN</button>
+        <div id="statusPill" class="pill"><span class="dot"></span><span id="statusText">INIT</span></div>
+      </div>
     </div>
 
     <div class="tabs">
-      <button class="tab-btn active" data-tab="bridge">Bridge</button>
-      <button class="tab-btn" data-tab="library">Library</button>
-      <button class="tab-btn" data-tab="comp">In Comp</button>
+      <button class="tab-btn active" data-tab="bridge" data-i18n="tab_bridge">Bridge</button>
+      <button class="tab-btn" data-tab="library" data-i18n="tab_library">Library</button>
+      <button class="tab-btn" data-tab="comp" data-i18n="tab_comp">In Comp</button>
     </div>
 
     <!-- TAB 1: BRIDGE -->
     <div id="tab-bridge" class="tab-pane active">
+      <div id="permBanner" class="perm-banner"></div>
       <div class="card">
         <div class="kv">
-          <div class="k">HTTP Bridge</div>
+          <div class="k" data-i18n="kv_bridge">HTTP Bridge</div>
           <div class="v" id="vEndpoint">—</div>
-          <div class="k">AE Host</div>
+          <div class="k" data-i18n="kv_host">AE Host</div>
           <div class="v" id="vHost">—</div>
-          <div class="k">JSX Modules</div>
+          <div class="k" data-i18n="kv_perm">Script Access</div>
+          <div class="v" id="vPerm">—</div>
+          <div class="k" data-i18n="kv_jsx">JSX Modules</div>
           <div class="v" id="vJsx">—</div>
-          <div class="k">Queue</div>
+          <div class="k" data-i18n="kv_queue">Queue</div>
           <div class="v" id="vQueue">idle</div>
-          <div class="k">Dialog Mode</div>
+          <div class="k" data-i18n="kv_dialog">Dialog Mode</div>
           <div>
             <select id="dialogPolicy">
-              <option value="notify">notify (report &amp; pause)</option>
-              <option value="whitelist">whitelist (auto-dismiss safe)</option>
+              <option value="notify" data-i18n="opt_notify">notify (report &amp; pause)</option>
+              <option value="whitelist" data-i18n="opt_whitelist">whitelist (auto-dismiss safe)</option>
             </select>
           </div>
         </div>
       </div>
 
       <div class="actions">
-        <button id="btnReload" class="primary">Reload JSX</button>
-        <button id="btnReset">Reset Queue</button>
-        <button id="btnCopy">Copy Bridge Info</button>
-        <button id="btnClear">Clear Log</button>
+        <button id="btnReload" class="primary" data-i18n="btn_reload">Reload JSX</button>
+        <button id="btnReset" data-i18n="btn_reset">Reset Queue</button>
+        <button id="btnCopy" data-i18n="btn_copy_info">Copy Bridge Info</button>
+        <button id="btnClear" data-i18n="btn_clear_log">Clear Log</button>
       </div>
 
       <div class="log-box">
         <div class="log-head">
-          <span>Execution Log</span>
+          <span data-i18n="log_title">Execution Log</span>
           <span id="vCalls">0 calls</span>
         </div>
         <div id="logList"></div>
@@ -354,16 +387,16 @@
     <!-- TAB 2: LIBRARY -->
     <div id="tab-library" class="tab-pane">
       <div class="toolbar">
-        <input type="text" id="libSearch" placeholder="Search expressions / JSX..." />
-        <button id="btnLibCapture" class="primary mini-btn" title="Capture selected AE property expression">+ Capture</button>
-        <button id="btnLibRefresh" class="mini-btn" title="Reload library files">↻</button>
+        <input type="text" id="libSearch" placeholder="Search expressions / JSX..." data-i18n-placeholder="lib_search_ph" />
+        <button id="btnLibCapture" class="primary mini-btn" title="Capture selected AE property expression" data-i18n="btn_capture" data-i18n-title="btn_capture_title">+ Capture</button>
+        <button id="btnLibRefresh" class="mini-btn" title="Reload library files" data-i18n-title="btn_refresh_title">↻</button>
       </div>
 
       <div class="filter-row">
         <div class="kind-group">
-          <button class="kind-btn active" data-kind="all">All</button>
-          <button class="kind-btn" data-kind="expression">Expr</button>
-          <button class="kind-btn" data-kind="jsx">JSX</button>
+          <button class="kind-btn active" data-kind="all" data-i18n="filter_all">All</button>
+          <button class="kind-btn" data-kind="expression" data-i18n="filter_expr">Expr</button>
+          <button class="kind-btn" data-kind="jsx" data-i18n="filter_jsx">JSX</button>
         </div>
         <span class="count-muted" id="libCount">0/0</span>
       </div>
@@ -380,34 +413,34 @@
         <textarea id="inspCode" class="code-box" spellcheck="false"></textarea>
         <div class="btn-row">
           <button id="btnInspApply" class="primary">Apply Selected</button>
-          <button id="btnInspCopy">Copy</button>
+          <button id="btnInspCopy" data-i18n="btn_copy">Copy</button>
           <button id="btnInspSave">Fork to User</button>
-          <button id="btnInspDelete" class="danger" style="display:none;">Delete</button>
+          <button id="btnInspDelete" class="danger" style="display:none;" data-i18n="btn_delete">Delete</button>
         </div>
       </div>
 
       <div id="libCaptureForm" class="inspector" style="display:none;">
         <div class="insp-head">
-          <div class="insp-title">Save to User Library</div>
+          <div class="insp-title" data-i18n="cap_title">Save to User Library</div>
           <span class="count-muted">library/user/</span>
         </div>
         <div class="param-grid">
-          <label class="param-lbl" for="capName">Name</label>
-          <input type="text" id="capName" placeholder="e.g. Soft Overshoot" />
-          <label class="param-lbl" for="capKind">Kind</label>
+          <label class="param-lbl" for="capName" data-i18n="cap_name">Name</label>
+          <input type="text" id="capName" placeholder="e.g. Soft Overshoot" data-i18n-placeholder="cap_name_ph" />
+          <label class="param-lbl" for="capKind" data-i18n="cap_kind">Kind</label>
           <select id="capKind">
-            <option value="expression">expression</option>
-            <option value="jsx">jsx (ES3 script)</option>
+            <option value="expression" data-i18n="cap_kind_expr">expression</option>
+            <option value="jsx" data-i18n="cap_kind_jsx">jsx (ES3 script)</option>
           </select>
-          <label class="param-lbl" for="capTags">Tags</label>
-          <input type="text" id="capTags" placeholder="bounce, transform" />
-          <label class="param-lbl" for="capDesc">Note</label>
-          <input type="text" id="capDesc" placeholder="Short description (optional)" />
+          <label class="param-lbl" for="capTags" data-i18n="cap_tags">Tags</label>
+          <input type="text" id="capTags" placeholder="bounce, transform" data-i18n-placeholder="cap_tags_ph" />
+          <label class="param-lbl" for="capDesc" data-i18n="cap_desc">Note</label>
+          <input type="text" id="capDesc" placeholder="Short description (optional)" data-i18n-placeholder="cap_desc_ph" />
         </div>
-        <textarea id="capCode" class="code-box" spellcheck="false" placeholder="Paste code here. Tip: use {{amp=0.06}} for editable parameters."></textarea>
+        <textarea id="capCode" class="code-box" spellcheck="false" placeholder="Paste code here. Tip: use {{amp=0.06}} for editable parameters." data-i18n-placeholder="cap_code_ph"></textarea>
         <div class="btn-row">
-          <button id="btnCapSave" class="primary">Save Snippet</button>
-          <button id="btnCapCancel">Cancel</button>
+          <button id="btnCapSave" class="primary" data-i18n="btn_cap_save">Save Snippet</button>
+          <button id="btnCapCancel" data-i18n="btn_cancel">Cancel</button>
         </div>
       </div>
     </div>
@@ -415,8 +448,8 @@
     <!-- TAB 3: IN COMP -->
     <div id="tab-comp" class="tab-pane">
       <div class="toolbar">
-        <button id="btnCompScan" class="primary">Scan Active Comp</button>
-        <input type="text" id="compSearch" placeholder="Filter layer / code..." />
+        <button id="btnCompScan" class="primary" data-i18n="btn_scan_comp">Scan Active Comp</button>
+        <input type="text" id="compSearch" placeholder="Filter layer / code..." data-i18n-placeholder="comp_search_ph" />
       </div>
       <div class="filter-row">
         <span class="count-muted" id="compScanName">Active Comp: —</span>
@@ -431,7 +464,6 @@
     </div>
   </div>
 
-  <script src="./lib/CSInterface.js"></script>
   <script src="./panel.js"></script>
   <script src="./library-ui.js"></script>
 </body>

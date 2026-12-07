@@ -7,6 +7,7 @@
 
   var panel = window.AEMCP_PANEL;
   if (!panel) return;
+  var t = typeof panel.t === "function" ? panel.t : function (k) { return k; };
 
   function resolveLibraryDir() {
     var up = path.resolve(panel.realExtRoot, "..", "library");
@@ -25,6 +26,7 @@
   var selectedId = null;
   var captureMode = false;
   var compExprItems = [];
+  var compScanCompName = "";
   var compSearchQuery = "";
   var hasLoadedLibOnce = false;
 
@@ -210,7 +212,7 @@
     $("inspTitle").textContent = item.name || item.id;
     $("inspBadge").textContent = (item.kind === "jsx" ? "JSX" : "EXPR") + " · " + item.source;
     $("inspBadge").className = "tag-pill " + (item.source === "user" ? "user" : "bundled");
-    $("inspDesc").textContent = item.description || "No description";
+    $("inspDesc").textContent = item.description || t("no_desc");
 
     var pBox = $("libParamRows");
     pBox.innerHTML = "";
@@ -246,9 +248,9 @@
     }
 
     $("inspCode").value = renderCodeWithParams(item, collectParamInputs(item));
-    $("btnInspApply").textContent = item.kind === "jsx" ? "Run in AE" : "Apply Selected";
+    $("btnInspApply").textContent = item.kind === "jsx" ? t("btn_run_ae") : t("btn_apply");
     $("btnInspDelete").style.display = item.source === "user" ? "inline-block" : "none";
-    $("btnInspSave").textContent = item.source === "user" ? "Save" : "Fork to User";
+    $("btnInspSave").textContent = item.source === "user" ? t("btn_save") : t("btn_fork");
   }
 
   function renderLibList() {
@@ -264,7 +266,7 @@
     if (items.length === 0) {
       var empty = document.createElement("div");
       empty.className = "empty-msg";
-      empty.textContent = "No snippets match.";
+      empty.textContent = t("no_snippets");
       listEl.appendChild(empty);
       return;
     }
@@ -318,7 +320,7 @@
     }
     renderLibList();
     renderInspector();
-    panel.showToast("Library: " + allSnippets.length + " snippets", "info");
+    panel.showToast(t("lib_toast", { n: allSnippets.length }), "info");
   }
 
   function openCaptureForm(prefill) {
@@ -335,12 +337,12 @@
   function copyToClipboard(text, label) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () {
-        panel.showToast((label || "Code") + " copied", "ok");
+        panel.showToast(t("copied", { label: label || "Code" }), "ok");
       }).catch(function () {
-        panel.showToast("Clipboard copy failed", "err");
+        panel.showToast(t("copy_failed"), "err");
       });
     } else {
-      panel.showToast("Clipboard unavailable", "warn");
+      panel.showToast(t("copy_unavail"), "warn");
     }
   }
 
@@ -372,14 +374,17 @@
       filtered.push(it);
     }
 
+    if ($("compScanName")) {
+      $("compScanName").textContent = t("comp_active_prefix") + (compScanCompName || "—");
+    }
     if ($("compExprCount")) {
-      $("compExprCount").textContent = filtered.length + "/" + compExprItems.length + " exprs";
+      $("compExprCount").textContent = t("comp_expr_count", { f: filtered.length, t: compExprItems.length });
     }
 
     if (filtered.length === 0) {
       var msg = document.createElement("div");
       msg.className = "empty-msg";
-      msg.textContent = compExprItems.length === 0 ? "Click 'Scan Active Comp' to inspect expressions." : "No matching expressions.";
+      msg.textContent = compExprItems.length === 0 ? t("comp_empty") : t("comp_no_match");
       container.appendChild(msg);
       return;
     }
@@ -401,7 +406,7 @@
 
         var bToggle = document.createElement("button");
         bToggle.className = "mini-btn " + (it.enabled ? "on" : "off");
-        bToggle.textContent = it.enabled ? "ON" : "OFF";
+        bToggle.textContent = it.enabled ? t("btn_on") : t("btn_off");
         bToggle.title = "Toggle expressionEnabled";
         bToggle.addEventListener("click", function () {
           runHostOp("panel_toggle_comp_expr", {
@@ -412,7 +417,7 @@
             it.enabled = !!res.enabled;
             it.error = res.error || "";
             renderCompExprList();
-            panel.showToast((it.enabled ? "Enabled: " : "Disabled: ") + it.propName, "ok");
+            panel.showToast((it.enabled ? t("enabled_prefix") : t("disabled_prefix")) + it.propName, "ok");
           }).catch(function (err) {
             panel.showToast(err.message, "err");
           });
@@ -420,14 +425,14 @@
 
         var bCopy = document.createElement("button");
         bCopy.className = "mini-btn";
-        bCopy.textContent = "Copy";
+        bCopy.textContent = t("btn_copy");
         bCopy.addEventListener("click", function () {
           copyToClipboard(it.expression, it.propName);
         });
 
         var bSave = document.createElement("button");
         bSave.className = "mini-btn primary";
-        bSave.textContent = "Save";
+        bSave.textContent = t("btn_save_short");
         bSave.title = "Save to personal Library";
         bSave.addEventListener("click", function () {
           panel.switchTab("library");
@@ -468,14 +473,12 @@
   }
 
   function scanActiveComp() {
-    panel.showToast("Scanning active comp...", "info");
+    panel.showToast(t("comp_scanning"), "info");
     runHostOp("panel_scan_comp_expressions", {}).then(function (res) {
       compExprItems = (res && res.items) ? res.items : [];
-      if ($("compScanName")) {
-        $("compScanName").textContent = (res && res.comp) ? res.comp.name : "—";
-      }
+      compScanCompName = (res && res.comp && res.comp.name) ? res.comp.name : "";
       renderCompExprList();
-      panel.showToast("Found " + compExprItems.length + " expressions", "ok");
+      panel.showToast(t("comp_found", { n: compExprItems.length }), "ok");
     }).catch(function (err) {
       panel.showToast(err.message, "err");
     });
@@ -514,10 +517,10 @@
             desc: "Captured from selected AE property",
             code: first.expression
           });
-          panel.showToast("Captured from " + first.layerName + " · " + first.propName, "ok");
+          panel.showToast(t("cap_ok", { layer: first.layerName, prop: first.propName }), "ok");
         } else {
           openCaptureForm({ kind: "expression" });
-          panel.showToast("No active expr selected; paste code manually", "info");
+          panel.showToast(t("cap_none"), "info");
         }
       }).catch(function () {
         openCaptureForm({ kind: "expression" });
@@ -549,9 +552,9 @@
             if (list[r].expressionError) errs.push(list[r].propName + ": " + list[r].expressionError);
           }
           if (errs.length > 0) {
-            panel.showToast("Applied with expr error: " + errs[0], "warn");
+            panel.showToast(t("applied_err", { err: errs[0] }), "warn");
           } else {
-            panel.showToast("Applied to " + res.appliedCount + " property(s)", "ok");
+            panel.showToast(t("applied_ok", { n: res.appliedCount }), "ok");
           }
         }).catch(function (err) {
           panel.showToast(err.message, "err");
@@ -585,7 +588,7 @@
         code: parsed.code,
         updatedAt: new Date().toISOString()
       });
-      panel.showToast("Saved to user library: " + newId, "ok");
+      panel.showToast(t("saved_user", { id: newId }), "ok");
     });
 
     $("btnInspDelete").addEventListener("click", function () {
@@ -596,9 +599,9 @@
         if (fs.existsSync(f)) fs.unlinkSync(f);
         selectedId = null;
         refreshLibrary(true);
-        panel.showToast("Deleted: " + item.id, "warn");
+        panel.showToast(t("deleted_user", { id: item.id }), "warn");
       } catch (e) {
-        panel.showToast("Delete failed: " + e.message, "err");
+        panel.showToast(t("delete_failed", { err: e.message }), "err");
       }
     });
 
@@ -606,7 +609,7 @@
       var name = String($("capName").value || "").trim();
       var codeRaw = String($("capCode").value || "");
       if (!name || !codeRaw.trim()) {
-        panel.showToast("Name and Code are required", "warn");
+        panel.showToast(t("req_name_code"), "warn");
         return;
       }
       var kind = $("capKind").value === "jsx" ? "jsx" : "expression";
@@ -626,7 +629,7 @@
         code: parsed.code,
         updatedAt: new Date().toISOString()
       });
-      panel.showToast("Saved: " + slug, "ok");
+      panel.showToast(t("saved_short", { id: slug }), "ok");
     });
 
     $("btnCapCancel").addEventListener("click", function () {
@@ -638,6 +641,12 @@
     $("btnCompScan").addEventListener("click", scanActiveComp);
     $("compSearch").addEventListener("input", function (e) {
       compSearchQuery = e.target.value || "";
+      renderCompExprList();
+    });
+
+    window.addEventListener("aemcp:lang", function () {
+      renderLibList();
+      renderInspector();
       renderCompExprList();
     });
 

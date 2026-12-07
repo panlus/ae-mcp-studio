@@ -15,8 +15,57 @@
   var DEFAULT_TIMEOUT_MS = 30000;
   var MAX_LOGS = 80;
 
-  var cs = new CSInterface();
-  var extRoot = cs.getSystemPath(SystemPath.EXTENSION);
+  function normalizeSystemPath(raw) {
+    if (typeof raw !== "string") return "";
+    var p = raw.replace(/^file:\/\/localhost/i, "").replace(/^file:\/\//i, "");
+    if (p !== raw) {
+      try { p = decodeURIComponent(p); } catch (_) {
+        try { p = decodeURI(p); } catch (_2) {}
+      }
+    }
+    if (/^\/[A-Za-z]:\//.test(p)) {
+      p = p.slice(1);
+    }
+    return p;
+  }
+
+  function createCepBridge() {
+    if (window.__adobe_cep__ && typeof window.__adobe_cep__.evalScript === "function") {
+      return {
+        getExtensionPath: function () {
+          return normalizeSystemPath(window.__adobe_cep__.getSystemPath("extension"));
+        },
+        evalScript: function (script, cb) {
+          window.__adobe_cep__.evalScript(script, cb || function () {});
+        }
+      };
+    }
+    if (typeof CSInterface === "function") {
+      var legacy = new CSInterface();
+      return {
+        getExtensionPath: function () {
+          var key = (typeof SystemPath !== "undefined" && SystemPath.EXTENSION !== undefined)
+            ? SystemPath.EXTENSION
+            : "extension";
+          return normalizeSystemPath(legacy.getSystemPath(key));
+        },
+        evalScript: function (script, cb) {
+          legacy.evalScript(script, cb);
+        }
+      };
+    }
+    return {
+      getExtensionPath: function () {
+        return typeof __dirname === "string" ? __dirname : "";
+      },
+      evalScript: function (_, cb) {
+        if (cb) cb("EvalScript error.");
+      }
+    };
+  }
+
+  var cs = createCepBridge();
+  var extRoot = cs.getExtensionPath();
   var realExtRoot = extRoot;
   try {
     realExtRoot = fs.realpathSync(extRoot);
@@ -24,13 +73,257 @@
   var hostJsxPath = path.join(realExtRoot, "jsx", "host.jsx").replace(/\\/g, "/");
   var toastTimer = null;
 
+  var I18N = {
+    en: {
+      tab_bridge: "Bridge",
+      tab_library: "Library",
+      tab_comp: "In Comp",
+      kv_bridge: "HTTP Bridge",
+      kv_host: "AE Host",
+      kv_perm: "Script Access",
+      kv_jsx: "JSX Modules",
+      kv_queue: "Queue",
+      kv_dialog: "Dialog Mode",
+      opt_notify: "notify (report & pause)",
+      opt_whitelist: "whitelist (auto-dismiss safe)",
+      btn_reload: "Reload JSX",
+      btn_reset: "Reset Queue",
+      btn_copy_info: "Copy Bridge Info",
+      btn_clear_log: "Clear Log",
+      log_title: "Execution Log",
+      lib_search_ph: "Search expressions / JSX...",
+      btn_capture: "+ Capture",
+      btn_capture_title: "Capture selected AE property expression",
+      btn_refresh_title: "Reload library files",
+      filter_all: "All",
+      filter_expr: "Expr",
+      filter_jsx: "JSX",
+      btn_copy: "Copy",
+      btn_delete: "Delete",
+      btn_save: "Save",
+      btn_fork: "Fork to User",
+      btn_apply: "Apply Selected",
+      btn_run_ae: "Run in AE",
+      cap_title: "Save to User Library",
+      cap_name: "Name",
+      cap_name_ph: "e.g. Soft Overshoot",
+      cap_kind: "Kind",
+      cap_kind_expr: "expression",
+      cap_kind_jsx: "jsx (ES3 script)",
+      cap_tags: "Tags",
+      cap_tags_ph: "bounce, transform",
+      cap_desc: "Note",
+      cap_desc_ph: "Short description (optional)",
+      cap_code_ph: "Paste code here. Tip: use {{amp=0.06}} for editable parameters.",
+      btn_cap_save: "Save Snippet",
+      btn_cancel: "Cancel",
+      btn_scan_comp: "Scan Active Comp",
+      comp_search_ph: "Filter layer / code...",
+      status_no_port: "NO PORT",
+      status_busy: "BUSY",
+      status_jsx_err: "JSX ERR",
+      status_ready: "READY",
+      endpoint_failed: "failed",
+      host_connecting: "connecting…",
+      jsx_loaded: "{n} loaded",
+      jsx_err_suffix: " ({e} err)",
+      queue_idle: "idle (q={q})",
+      calls_count: "{n} calls",
+      perm_on: "Enabled",
+      perm_off: "Disabled (Action Required)",
+      perm_unknown: "checking…",
+      perm_banner: "⚠ Script file/network access is OFF. Enable Preferences → Scripting & Expressions → \"Allow Scripts to Write Files and Access Network\", then click Reload JSX.",
+      toast_ready: "ready",
+      no_desc: "No description",
+      no_snippets: "No snippets match.",
+      lib_toast: "Library: {n} snippets",
+      copied: "{label} copied",
+      copy_failed: "Clipboard copy failed",
+      copy_unavail: "Clipboard unavailable",
+      comp_active_prefix: "Active Comp: ",
+      comp_expr_count: "{f}/{t} exprs",
+      comp_empty: "Click 'Scan Active Comp' to inspect expressions.",
+      comp_no_match: "No matching expressions.",
+      btn_on: "ON",
+      btn_off: "OFF",
+      btn_save_short: "Save",
+      comp_scanning: "Scanning active comp...",
+      comp_found: "Found {n} expressions",
+      cap_ok: "Captured from {layer} · {prop}",
+      cap_none: "No active expr selected; paste code manually",
+      applied_ok: "Applied to {n} property(s)",
+      applied_err: "Applied with expr error: {err}",
+      saved_user: "Saved to user library: {id}",
+      deleted_user: "Deleted: {id}",
+      delete_failed: "Delete failed: {err}",
+      req_name_code: "Name and Code are required",
+      saved_short: "Saved: {id}",
+      enabled_prefix: "Enabled: ",
+      disabled_prefix: "Disabled: "
+    },
+    zh: {
+      tab_bridge: "桥接",
+      tab_library: "片段库",
+      tab_comp: "当前合成",
+      kv_bridge: "本地桥接",
+      kv_host: "AE 宿主",
+      kv_perm: "脚本权限",
+      kv_jsx: "JSX 模块",
+      kv_queue: "执行队列",
+      kv_dialog: "弹窗策略",
+      opt_notify: "notify（上报并暂停）",
+      opt_whitelist: "whitelist（安全自动关闭）",
+      btn_reload: "重载 JSX",
+      btn_reset: "重置队列",
+      btn_copy_info: "复制桥接信息",
+      btn_clear_log: "清空日志",
+      log_title: "执行日志",
+      lib_search_ph: "搜索表达式 / JSX 脚本...",
+      btn_capture: "+ 采集",
+      btn_capture_title: "采集当前选中的 AE 属性表达式",
+      btn_refresh_title: "刷新片段库",
+      filter_all: "全部",
+      filter_expr: "表达式",
+      filter_jsx: "JSX",
+      btn_copy: "复制",
+      btn_delete: "删除",
+      btn_save: "保存",
+      btn_fork: "存为用户副本",
+      btn_apply: "应用到选中项",
+      btn_run_ae: "在 AE 运行",
+      cap_title: "保存到用户片段库",
+      cap_name: "名称",
+      cap_name_ph: "例如：柔和回弹",
+      cap_kind: "类型",
+      cap_kind_expr: "表达式 (expression)",
+      cap_kind_jsx: "ES3 脚本 (jsx)",
+      cap_tags: "标签",
+      cap_tags_ph: "bounce, 变换",
+      cap_desc: "备注",
+      cap_desc_ph: "简短说明（可选）",
+      cap_code_ph: "粘贴代码。提示：可用 {{amp=0.06}} 定义可调参数。",
+      btn_cap_save: "保存片段",
+      btn_cancel: "取消",
+      btn_scan_comp: "扫描当前合成",
+      comp_search_ph: "筛选图层 / 表达式代码...",
+      status_no_port: "端口冲突",
+      status_busy: "执行中",
+      status_jsx_err: "JSX 异常",
+      status_ready: "就绪",
+      endpoint_failed: "启动失败",
+      host_connecting: "连接中…",
+      jsx_loaded: "已加载 {n} 个",
+      jsx_err_suffix: "（{e} 错）",
+      queue_idle: "空闲 (排队={q})",
+      calls_count: "{n} 次调用",
+      perm_on: "已开启",
+      perm_off: "未开启（请先勾选）",
+      perm_unknown: "检测中…",
+      perm_banner: "⚠ 尚未开启 AE 脚本写入权限：请前往「首选项 → 脚本和表达式」勾选「允许脚本写入文件和访问网络」，然后点击下方「重载 JSX」。",
+      toast_ready: "就绪",
+      no_desc: "暂无说明",
+      no_snippets: "没有匹配的片段。",
+      lib_toast: "片段库：共 {n} 个片段",
+      copied: "已复制 {label}",
+      copy_failed: "复制到剪贴板失败",
+      copy_unavail: "剪贴板不可用",
+      comp_active_prefix: "当前合成：",
+      comp_expr_count: "{f}/{t} 条表达式",
+      comp_empty: "点击「扫描当前合成」查看所有表达式。",
+      comp_no_match: "没有匹配的表达式。",
+      btn_on: "开",
+      btn_off: "关",
+      btn_save_short: "收藏",
+      comp_scanning: "正在扫描当前合成…",
+      comp_found: "共找到 {n} 条表达式",
+      cap_ok: "已采集 {layer} · {prop}",
+      cap_none: "未选中带表达式的属性，请手动粘贴",
+      applied_ok: "已应用到 {n} 个属性",
+      applied_err: "已应用，但表达式报错：{err}",
+      saved_user: "已保存到用户库：{id}",
+      deleted_user: "已删除：{id}",
+      delete_failed: "删除失败：{err}",
+      req_name_code: "请填写名称和代码",
+      saved_short: "已保存：{id}",
+      enabled_prefix: "已启用：",
+      disabled_prefix: "已禁用："
+    }
+  };
+
+  function detectInitialLang() {
+    try {
+      if (typeof localStorage !== "undefined" && localStorage.getItem) {
+        var saved = localStorage.getItem("aemcp_lang");
+        if (saved === "zh" || saved === "en") return saved;
+      }
+    } catch (_) {}
+    var navLang = (typeof navigator !== "undefined" && navigator && navigator.language) ? String(navigator.language).toLowerCase() : "";
+    return navLang.indexOf("zh") === 0 ? "zh" : "en";
+  }
+
+  var currentLang = detectInitialLang();
+
+  function t(key, vars) {
+    var dict = I18N[currentLang] || I18N.en;
+    var s = (dict && dict[key] !== undefined) ? dict[key] : ((I18N.en && I18N.en[key] !== undefined) ? I18N.en[key] : key);
+    if (vars) {
+      for (var k in vars) {
+        if (Object.prototype.hasOwnProperty.call(vars, k)) {
+          s = s.split("{" + k + "}").join(String(vars[k]));
+        }
+      }
+    }
+    return s;
+  }
+
+  function applyStaticI18n() {
+    var nodes, i, key;
+    if (document.querySelectorAll) {
+      nodes = document.querySelectorAll("[data-i18n]");
+      for (i = 0; i < nodes.length; i++) {
+        key = nodes[i].getAttribute && nodes[i].getAttribute("data-i18n");
+        if (key) nodes[i].textContent = t(key);
+      }
+      nodes = document.querySelectorAll("[data-i18n-placeholder]");
+      for (i = 0; i < nodes.length; i++) {
+        key = nodes[i].getAttribute && nodes[i].getAttribute("data-i18n-placeholder");
+        if (key) nodes[i].placeholder = t(key);
+      }
+      nodes = document.querySelectorAll("[data-i18n-title]");
+      for (i = 0; i < nodes.length; i++) {
+        key = nodes[i].getAttribute && nodes[i].getAttribute("data-i18n-title");
+        if (key) nodes[i].title = t(key);
+      }
+    }
+    if ($("btnLang")) {
+      $("btnLang").textContent = currentLang === "zh" ? "EN" : "中";
+    }
+    if ($("footerToast") && ($("footerToast").textContent === "ready" || $("footerToast").textContent === "就绪")) {
+      $("footerToast").textContent = t("toast_ready");
+    }
+  }
+
+  function setLang(lang) {
+    currentLang = (lang === "zh") ? "zh" : "en";
+    try {
+      if (typeof localStorage !== "undefined" && localStorage.setItem) {
+        localStorage.setItem("aemcp_lang", currentLang);
+      }
+    } catch (_) {}
+    applyStaticI18n();
+    updateUI();
+    try {
+      window.dispatchEvent(new CustomEvent("aemcp:lang", { detail: { lang: currentLang } }));
+    } catch (_) {}
+  }
+
   var token = crypto.randomBytes(16).toString("hex");
   var server = null;
   var activePort = null;
   var dialogPolicy = "notify";
   var totalCalls = 0;
 
-  var hostInfo = { aeVersion: null, modules: [], loadErrors: [] };
+  var hostInfo = { aeVersion: null, modules: [], loadErrors: [], scriptingFileNetworkEnabled: null };
   var jsxLoaded = false;
 
   var queue = [];
@@ -82,40 +375,63 @@
     if (pill && statusText) {
       if (!activePort) {
         pill.className = "pill err";
-        statusText.textContent = "NO PORT";
+        statusText.textContent = t("status_no_port");
       } else if (activeCall) {
         pill.className = "pill busy";
-        statusText.textContent = "BUSY";
+        statusText.textContent = t("status_busy");
       } else if (hostInfo.loadErrors && hostInfo.loadErrors.length > 0) {
         pill.className = "pill err";
-        statusText.textContent = "JSX ERR";
+        statusText.textContent = t("status_jsx_err");
       } else {
         pill.className = "pill ok";
-        statusText.textContent = "READY";
+        statusText.textContent = t("status_ready");
       }
     }
 
     if ($("vEndpoint")) {
-      $("vEndpoint").textContent = activePort ? ("127.0.0.1:" + activePort) : "failed";
+      $("vEndpoint").textContent = activePort ? ("127.0.0.1:" + activePort) : t("endpoint_failed");
     }
     if ($("vHost")) {
-      $("vHost").textContent = hostInfo.aeVersion ? ("AE " + hostInfo.aeVersion) : "connecting…";
+      $("vHost").textContent = hostInfo.aeVersion ? ("AE " + hostInfo.aeVersion) : t("host_connecting");
+    }
+    if ($("vPerm")) {
+      var permEl = $("vPerm");
+      if (hostInfo.scriptingFileNetworkEnabled === true) {
+        permEl.textContent = t("perm_on");
+        permEl.className = "v ok";
+      } else if (hostInfo.scriptingFileNetworkEnabled === false) {
+        permEl.textContent = t("perm_off");
+        permEl.className = "v err";
+      } else {
+        permEl.textContent = t("perm_unknown");
+        permEl.className = "v";
+      }
+    }
+    if ($("permBanner")) {
+      var banner = $("permBanner");
+      if (hostInfo.scriptingFileNetworkEnabled === false) {
+        banner.textContent = t("perm_banner");
+        banner.className = "perm-banner show";
+      } else {
+        banner.textContent = "";
+        banner.className = "perm-banner";
+      }
     }
     if ($("vJsx")) {
       var modCount = hostInfo.modules ? hostInfo.modules.length : 0;
       var errCount = hostInfo.loadErrors ? hostInfo.loadErrors.length : 0;
-      $("vJsx").textContent = modCount + " loaded" + (errCount ? (" (" + errCount + " err)") : "");
+      $("vJsx").textContent = t("jsx_loaded", { n: modCount }) + (errCount ? t("jsx_err_suffix", { e: errCount }) : "");
     }
     if ($("vQueue")) {
       if (activeCall) {
         var elapsed = Date.now() - activeCall.startedAt;
         $("vQueue").textContent = activeCall.op + " (" + elapsed + "ms, q=" + queue.length + ")";
       } else {
-        $("vQueue").textContent = "idle (q=" + queue.length + ")";
+        $("vQueue").textContent = t("queue_idle", { q: queue.length });
       }
     }
     if ($("vCalls")) {
-      $("vCalls").textContent = totalCalls + " calls";
+      $("vCalls").textContent = t("calls_count", { n: totalCalls });
     }
     if ($("dialogPolicy")) {
       $("dialogPolicy").value = dialogPolicy;
@@ -297,6 +613,9 @@
             hostInfo.aeVersion = stRes.data.aeVersion || hostInfo.aeVersion;
             hostInfo.modules = stRes.data.modules || [];
             hostInfo.loadErrors = stRes.data.loadErrors || [];
+            if (stRes.data.scriptingFileNetworkEnabled !== undefined) {
+              hostInfo.scriptingFileNetworkEnabled = stRes.data.scriptingFileNetworkEnabled;
+            }
           }
           finishJob(stErr, stRes);
         }, isTimedOut);
@@ -537,7 +856,7 @@
     if (toastTimer) clearTimeout(toastTimer);
     if (msg) {
       toastTimer = setTimeout(function () {
-        el.textContent = "ready";
+        el.textContent = t("toast_ready");
         el.className = "footer-toast";
       }, 4500);
     }
@@ -576,6 +895,11 @@
       });
     }
     if ($("appVer")) $("appVer").textContent = "v" + VERSION;
+    if ($("btnLang")) {
+      $("btnLang").addEventListener("click", function () {
+        setLang(currentLang === "zh" ? "en" : "zh");
+      });
+    }
 
     $("btnReload").addEventListener("click", function () {
       enqueueOp("reload", { op: "__reload", args: {} }, 15000).catch(function () {});
@@ -629,10 +953,14 @@
     enqueueOp: enqueueOp,
     addLog: addLog,
     showToast: showToast,
-    switchTab: switchTab
+    switchTab: switchTab,
+    t: t,
+    getLang: function () { return currentLang; },
+    setLang: setLang
   };
 
   bindUI();
+  applyStaticI18n();
   updateUI();
   tryListen(0);
 })();
