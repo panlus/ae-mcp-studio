@@ -1,4 +1,5 @@
 # After Effects MCP Studio
+[![M8ven Verified](https://m8ven.ai/badge/mcp/panlus-ae-mcp-studio-myzggd?variant=verified&v=ba9d2be907a3ee6823d999699d756789)](https://m8ven.ai/mcp/panlus-ae-mcp-studio-myzggd?s=readme)
 
 简体中文 | [English](README.en.md)
 
