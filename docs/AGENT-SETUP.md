@@ -1,7 +1,7 @@
 # 新手 AI 辅助一键部署与更新指南
 
 > **适用对象**：不熟悉命令行、代码或系统配置的新手用户。  
-> **使用前提**：电脑已安装 **Adobe After Effects**（推荐 2025+），以及任意支持本地终端命令的 AI 助手（例如 **DeepSeek Harness (DSH)**、**MiniMax Code**、Antigravity、Cursor、Codex、Claude Code 等）。  
+> **使用前提**：电脑已安装 **Adobe After Effects**（推荐 2025+），以及任意**同时满足以下两点的本地 AI 助手**：① 能直接执行本机终端命令；② 支持添加本地 `stdio` 类型的 MCP（例如 DeepSeek Harness (DSH)、MiniMax Code、WorkBuddy、Cursor、Claude Code、Codex、Antigravity 等；纯网页版或只做屏幕点击的客户端不适用）。  
 > **版本提示**：本工具仍在持续开发迭代中，欢迎随时通过下方「一键更新提示词」同步最新修复与功能。
 
 不需要自己敲命令，也不用自己改系统配置——按你的电脑系统，**完整复制下方对应的一整段提示词发给你的 AI 助手**即可。
@@ -31,9 +31,15 @@
      `powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1 -NpmRegistry https://registry.npmmirror.com`
    - 安装脚本会自动完成：依赖安装、开启 AE 扩展调试模式、链接 CEP 面板与工艺手册，无需手动下载 CSInterface.js。
 
-4. 【为当前 AI 助手自动配置 MCP Server】
-   - 先识别你当前运行的客户端环境并备份原配置文件（严禁覆盖我已有配置）：
-     - 如果当前是 **DeepSeek Harness (DSH)**：找到当前激活的配置文件（通常是 `$DSH_HOME/profiles/web/cordis.patch.yml`，或通过 DSH 配置目录查找），备份后在插件列表中加入或更新 `ae-studio`（不要重复添加）：
+4. 【为当前 AI 助手配置 MCP Server（通用自适配）】
+   - 本服务的标准 MCP 连接四元组如下（路径替换为实际安装绝对路径，Windows 建议用正斜杠）：
+     - 服务名：`ae-studio`
+     - 类型：`stdio`（本地命令）
+     - 命令：`node`
+     - 参数：`["C:/ae-mcp-studio/server/index.mjs"]`
+   - 请先自行判断你当前运行在哪个 AI 客户端中，再按以下优先级接入（严禁覆盖我已有的其他 MCP 配置）：
+     - **通用路径（支持标准 JSON / TOML / 自带 `mcp add` 命令的客户端，如 MiniMax Code、WorkBuddy、Cursor、Claude Code、Codex、Antigravity 等）**：定位你自己的官方 MCP 配置文件并先备份，按你所在客户端要求的合法格式合并写入上述 `ae-studio` 服务（若客户端自带校验命令如 `mcode mcp list --human`，写完顺手验一下）。
+     - **特殊格式（DeepSeek Harness / DSH）**：找到当前激活的 `cordis.patch.yml`（通常在 `$DSH_HOME/profiles/web/cordis.patch.yml`），备份后在插件列表中加入或更新（不要重复添加）：
        ```yaml
        - id: mcp-ae-studio
          name: '@deepseek-ai/dsh-mcp-client'
@@ -41,19 +47,9 @@
            serverName: ae-studio
            transport: stdio
            command: node
-           args: ['C:/ae-mcp-studio/server/index.mjs'] # 替换为实际安装绝对路径（用正斜杠）
+           args: ['C:/ae-mcp-studio/server/index.mjs'] # 替换为实际绝对路径
        ```
-     - 如果当前是 **MiniMax Code (`mcode`)**：定位并备份 `~/.minimax/mcp.json`（Windows 一般为 `C:\Users\<用户名>\.minimax\mcp.json`），在 `mcpServers` 中加入或更新：
-       ```json
-       "ae-studio": {
-         "type": "stdio",
-         "command": "node",
-         "args": ["C:/ae-mcp-studio/server/index.mjs"]
-       }
-       ```
-       写完后可运行 `mcode mcp list --human` 验证是否已识别（如果客户端不支持自动改写配置文件，则把上述 JSON 打印给我，并指引我在「插件管理 → MCP Servers → JSON 模式」中粘贴）。
-     - 如果是其他标准 JSON MCP 客户端（如 Claude Desktop / Cursor / Antigravity / Codex）：在对应 MCP 配置文件的 `mcpServers` 中加入 `"ae-studio": { "command": "node", "args": ["<实际绝对路径>/server/index.mjs"] }`。
-   - 如果你无法自动定位配置文件，就把可直接粘贴的完整配置片段打印出来，并告诉我怎么打开设置文件粘贴进去。
+     - **兜底原则（严禁乱猜路径）**：如果你无法确定自己的配置文件位置，或你属于通过界面面板管理 MCP 的客户端，不要乱建配置文件——直接把标准 `mcpServers` JSON 片段和上面的“连接四元组”打印出来，并用大白话指引我打开你设置里的「MCP / 插件 / 连接器」界面粘贴进去。
 
 5. 【结束汇报与人工必做步骤】
    - 用清晰的大白话列出你刚完成的每一项检查结果（Node / Git / 依赖 / AE 扩展 / MCP 配置 / ffmpeg 状态）。
@@ -89,9 +85,15 @@
      `bash ./scripts/install.sh --registry https://registry.npmmirror.com`
    - 安装脚本会自动完成：依赖安装、开启 AE 扩展调试模式、链接 CEP 面板与工艺手册，无需手动下载 CSInterface.js。
 
-4. 【为当前 AI 助手自动配置 MCP Server】
-   - 先识别你当前运行的客户端环境并备份原配置文件（严禁覆盖我已有配置）：
-     - 如果当前是 **DeepSeek Harness (DSH)**：找到当前激活的 `cordis.patch.yml`（通常在 `$DSH_HOME/profiles/web/cordis.patch.yml`），备份后在插件列表中加入或更新 `ae-studio`（路径替换为实际绝对路径，不要用 `~`）：
+4. 【为当前 AI 助手配置 MCP Server（通用自适配）】
+   - 本服务的标准 MCP 连接四元组如下（替换为实际安装绝对路径，不要用 `~`）：
+     - 服务名：`ae-studio`
+     - 类型：`stdio`（本地命令）
+     - 命令：`node`
+     - 参数：`["/Users/<用户名>/ae-mcp-studio/server/index.mjs"]`
+   - 请先自行判断你当前运行在哪个 AI 客户端中，再按以下优先级接入（严禁覆盖我已有的其他 MCP 配置）：
+     - **通用路径（支持标准 JSON / TOML / 自带 `mcp add` 命令的客户端，如 MiniMax Code、WorkBuddy、Cursor、Claude Code、Codex、Antigravity 等）**：定位你自己的官方 MCP 配置文件并先备份，按你所在客户端要求的合法格式合并写入上述 `ae-studio` 服务（若客户端自带校验命令，写完顺手验一下）。
+     - **特殊格式（DeepSeek Harness / DSH）**：找到当前激活的 `cordis.patch.yml`（通常在 `$DSH_HOME/profiles/web/cordis.patch.yml`），备份后在插件列表中加入或更新（不要重复添加）：
        ```yaml
        - id: mcp-ae-studio
          name: '@deepseek-ai/dsh-mcp-client'
@@ -99,19 +101,9 @@
            serverName: ae-studio
            transport: stdio
            command: node
-           args: ['/Users/<用户名>/ae-mcp-studio/server/index.mjs']
+           args: ['/Users/<用户名>/ae-mcp-studio/server/index.mjs'] # 替换为实际绝对路径
        ```
-     - 如果当前是 **MiniMax Code (`mcode`)**：定位并备份 `~/.minimax/mcp.json`，在 `mcpServers` 中加入或更新（替换为实际绝对路径，不要用 `~`）：
-       ```json
-       "ae-studio": {
-         "type": "stdio",
-         "command": "node",
-         "args": ["/Users/<用户名>/ae-mcp-studio/server/index.mjs"]
-       }
-       ```
-       写完后可运行 `mcode mcp list --human` 验证是否已识别（如果客户端不支持自动改写配置文件，则把上述 JSON 打印给我，并指引我在「插件管理 → MCP Servers → JSON 模式」中粘贴）。
-     - 如果是其他标准 JSON MCP 客户端（如 Claude Desktop / Cursor / Antigravity / Codex）：在对应 MCP 配置文件的 `mcpServers` 中加入 `"ae-studio": { "command": "node", "args": ["<实际绝对路径>/server/index.mjs"] }`。
-   - 如果无法自动定位配置文件，把可直接粘贴的完整配置片段打印出来并告诉我怎么粘贴。
+     - **兜底原则（严禁乱猜路径）**：如果你无法确定自己的配置文件位置，或你属于通过界面面板管理 MCP 的客户端，不要乱建配置文件——直接把标准 `mcpServers` JSON 片段和上面的“连接四元组”打印出来，并用大白话指引我打开你设置里的「MCP / 插件 / 连接器」界面粘贴进去。
 
 5. 【结束汇报与人工必做步骤】
    - 用清晰的大白话列出你刚完成的每一项检查结果。
