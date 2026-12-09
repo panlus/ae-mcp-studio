@@ -31,9 +31,10 @@
 git clone https://github.com/panlus/ae-mcp-studio.git
 cd ae-mcp-studio
 npm install
-# 请先按 ../THIRD_PARTY_NOTICES.md 从 Adobe 官方获取并校验 cep/lib/CSInterface.js：
 powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
+面板直接调用 AE CEP 运行时原生接口，**无需手动下载 `CSInterface.js`**（详见 [第三方说明](../THIRD_PARTY_NOTICES.md)）。
+
 安装脚本会做三件事：
 1. 打开 CEP 调试模式（`PlayerDebugMode`）。面板没有签名，必须开这个模式才能加载；
 2. 把 `cep/` 以目录联接（Junction）的方式链接到 `%APPDATA%\Adobe\CEP\extensions\com.aemcp.studio`；
@@ -136,7 +137,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 |---|---|
 | `BRIDGE_NOT_RUNNING` | AE 里没打开 **AE MCP Studio** 面板，或面板被关掉了 |
 | `ae_status` 已连接，但一出图（`ae_render_visual`）或保存工程就报错/弹窗 | 检查 AE 是否已勾选 **「允许脚本写入文件和访问网络」**（见顶部必做提示） |
-| 运行 `install.ps1` / `install.sh` 报错缺少 `CSInterface.js` 或哈希不匹配 | 按 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) 从 Adobe 官方下载固定版本放到 `cep/lib/CSInterface.js` 后重跑安装器 |
+| 运行 `install.ps1` / `install.sh` 仍提示缺少 `CSInterface.js` 或哈希不匹配 | 检查是否使用旧版安装脚本；当前版本无需手动下载该文件，请使用当前版本的安装脚本重新安装 |
 | `ExtendScript timeout … blocked by a modal dialog` | 看 AE 有没有弹窗；用 `ae_dialog(action="detect")` 读取弹窗标题；如果看不到窗口、AE 也不响应，就是卡死了，强制结束 AE 后重开（重要操作前先存盘或快照） |
 | `GUI_HAZARD_RENDER_BLOCKED` / `GUI_HAZARD_EFFECT` | 合成里有危险名单中的插件，见第 4 节 |
 | `AERENDER_NEEDS_SAVE` | aerender 读的是磁盘上的 `.aep`，先 `ae_project(action="save")` |
@@ -153,4 +154,3 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ## 7. 给 AI 的工艺手册
 `skills/ae-mcp-studio/SKILL.md` 和 `references/` 记录了混合三维预合成、ES3/AE 2027 的坑、实战经验。AI 被你纠正后，会**提议**把经验写进 `references/field-notes.md`，经你确认后才会写入。
 
-安装前请按 [第三方说明](../THIRD_PARTY_NOTICES.md) 从 Adobe 官方获取并校验 CSInterface v11；安装器不会自动下载或代为接受条款。
