@@ -8,7 +8,7 @@
 - Independently replace core property addressing under the existing tool schemas; add focused contract tests and align the ExtendScript Skill notes. No creative tools added.
 - Restore the complete standard MIT grant for project code. Separate Adobe prerequisite acquisition/terms and preserve third-party notices.
 - Keep performance assertions; use a 120s performance-only process deadline after a successful 61.8s standalone baseline (other layers remain 45s).
-- Validation evidence is offline Node/VM/mock/synthetic media testing. Historical AE 27 results are not a new host verification. Adobe CSInterface is excluded from the release tree; obtain it directly from Adobe as described in THIRD_PARTY_NOTICES.md.
+- Validation evidence is offline Node/VM/mock/synthetic media testing. Historical AE 27 results are not a new host verification. Adobe CSInterface was excluded from the original release tree. The current source tree uses the native AE CEP runtime directly and no longer requires downloading `CSInterface.js` (see THIRD_PARTY_NOTICES.md); historical releases are unchanged.
 
 ## 0.3.1 — 2026-12-01
 
