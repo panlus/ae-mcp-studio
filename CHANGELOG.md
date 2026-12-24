@@ -2,11 +2,17 @@
 
 ## 0.4.0
 
+### Mac preview for Apple silicon
+
+- Open the application from the disk image or the ZIP extracted in Finder. The user-level installer bundles Node.js 24.16.0 and arm64 image libraries for macOS 13.5 or later. [Mac component inventory](third-party/macOS-arm64.md).
+- Copy the AI setup prompt, verify the installation, import personal snippets or uninstall from the installed app. Open the downloaded copy for repair or upgrade. Source deployment is still available.
+- Testing with After Effects on Apple silicon is pending. No Developer ID signature or notarization is included.
+
 ### Windows x64 setup
 
 - Run `AE-MCP-Studio-0.4.0-win-x64.exe` for a per-user installation with its own Node.js runtime. The installer and the AE panel can copy the setup prompt or the MCP configuration for your client.
 - Uninstall any Windows build labelled `Internal` first. To move from a source setup, keep the old folder and opt in to switching the CEP and skill links. Import old snippets and asset settings from the Start menu.
-- The installer checks the packaged server version and includes [third-party notices and source information](THIRD_PARTY_NOTICES.md). FFmpeg and ffprobe remain external. macOS continues to use the source installation.
+- The installer checks the packaged server version and includes [third-party notices and source information](THIRD_PARTY_NOTICES.md). FFmpeg and ffprobe remain external.
 
 ### Long jobs and verified renders · 2026-12-25
 

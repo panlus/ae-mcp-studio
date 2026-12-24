@@ -10,6 +10,10 @@
 *.md text eol=lf
 *.html text eol=lf
 *.sh text eol=lf
+*.py text eol=lf
+*.plist text eol=lf
+*.m text eol=lf
+*.yml text eol=lf
 *.ps1 text eol=lf
 *.iss text eol=lf
 *.isl text eol=lf

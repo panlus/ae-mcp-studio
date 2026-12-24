@@ -1,0 +1,39 @@
+name: Mac Apple Silicon
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'build/mac-arm64-*'
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.16.0
+      - name: Check setup and build a disk image
+        run: |
+          test "$(uname -m)" = arm64
+          node --test test/mac-installer.test.mjs test/mac-ui.test.mjs test/updates.test.mjs
+          npm run build:mac
+      - name: Install and verify from the mounted image
+        run: |
+          mount="$RUNNER_TEMP/Studio mount"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" tmp/mac-arm64/*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$mount/AE MCP Studio.app"
+          test -x "$app/Contents/MacOS/studio"
+          "$app/Contents/Resources/studio/runtime/node" --no-global-search-paths scripts/test-mac-bundle.mjs "$app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-arm64
+          path: |
+            tmp/mac-arm64/*.dmg
+            tmp/mac-arm64/build.json
+          if-no-files-found: error

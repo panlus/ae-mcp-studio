@@ -41,7 +41,7 @@ function inspectInstallation(input, options = {}) {
   let variant;
   if (["0.3.1", "0.3.2"].includes(version) && html.includes("lib/CSInterface.js") && /new\s+CSInterface\(/.test(panel)) variant = "legacy-cep";
   else if (panel.includes("window.__adobe_cep__") && !html.includes("lib/CSInterface.js")) {
-    variant = complete && fs.existsSync(path.join(root, "runtime", "node.exe")) ? "bundled-node" : "native-cep";
+    variant = complete && ["node", "node.exe"].some(bin => fs.existsSync(path.join(root, "runtime", bin))) ? "bundled-node" : "native-cep";
   } else {
     throw new Error(msg(en, "不能识别这份面板，未迁移。", "Unrecognized AE MCP Studio panel variant; migration skipped."));
   }

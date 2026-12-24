@@ -4,6 +4,8 @@
 
 在 WorkBuddy 的用户级接入测试中，配置文件为 `%USERPROFILE%\.workbuddy\mcp.json`。合并现有配置，保留其余服务。需要手动接入时，在安装完成页点「复制 MCP 配置」，保留其中的 `runtime\node.exe`、`--no-global-search-paths` 和 `server\index.mjs` 路径。切换安装目录后应重新复制。
 
+**Apple Silicon Mac 已拿到预览包时**，在 macOS 13.5 或更高版本打开 DMG 或在 Finder 解压同名 ZIP，双击里面的应用，完成安装后复制 AI 接入指令。保留其中的 `runtime/node`、`--no-global-search-paths` 和 `server/index.mjs`，确认路径指向用户目录下的 `Applications/AE MCP Studio.app/Contents/Resources/studio`。不要把下载目录、挂载卷或临时副本写入客户端。参见[安装和维护](GUIDE.zh-CN.md#15-更新与卸载)。
+
 **选择源码部署时**，按操作系统复制下方提示词。助手需要能执行本地命令并支持 stdio MCP。
 
 以下流程使用 `main` 分支。原 v0.3.2 标签没有更新脚本。旧版迁移、安装版修复与卸载见[中文使用指南](GUIDE.zh-CN.md#15-更新与卸载)。

@@ -12,7 +12,7 @@
 >
 > ![contact sheet](docs/media/contact-sheet.jpg)
 
-**0.4.0 · Windows x64**　安装只需 `AE-MCP-Studio-0.4.0-win-x64.exe`。已拿到安装包可直接按[快速开始](#快速开始)操作。公开下载以 [GitHub Releases](https://github.com/panlus/ae-mcp-studio/releases) 中实际列出的文件为准。macOS 仍使用源码部署。见[版本变化](CHANGELOG.md)。
+**0.4.0 · Windows x64**　安装只需 `AE-MCP-Studio-0.4.0-win-x64.exe`。已拿到安装包可直接按[快速开始](#快速开始)操作。公开下载以 [GitHub Releases](https://github.com/panlus/ae-mcp-studio/releases) 中实际列出的文件为准。Apple Silicon 版支持 macOS 13.5 及以上，安装与 AE 操作待真机验证。见[版本变化](CHANGELOG.md)。
 
 查询分离后的「位置」会按轴返回关键帧和静态值。调整效果前先让 AI 列出当前实例的参数。写入失败时可查看[属性和脚本错误的处理方法](docs/GUIDE.zh-CN.md#检查位置和效果参数)。
 
@@ -61,6 +61,12 @@ Windows 11 上的 AE 2027（`27.0x78`）已实测属性寻址、关键帧、面�
 
 开始菜单的「AE MCP Studio → 检测安装」可检查程序文件、面板链接和内置运行环境。导入旧片段、修复与卸载见[使用指南](docs/GUIDE.zh-CN.md#15-更新与卸载)。v0.3.2 原标签用户需手动更新。
 
+**Mac 预览版 · Apple Silicon**
+
+1. 保存工程，退出 AE 和正在使用它的 AI 客户端。打开 `AE-MCP-Studio-0.4.0-mac-arm64.dmg`，若拿到的是同名 ZIP，请在 Mac 上用 Finder 解压。双击里面的 `AE MCP Studio.app`，按向导安装到 `~/Applications`。无需另外安装 Node.js、npm 或 Git。
+2. 复制 AI 接入指令交给客户端。重启 AE，允许脚本写入文件和访问网络，打开「窗口 → 扩展 → AE MCP Studio」，用 `ae_status` 核对当前工程。
+3. 再次打开已安装的应用可检测安装、导入旧版数据或卸载。应用尚未经过 Apple 开发者签名和公证。详见[中文指南](docs/GUIDE.zh-CN.md#15-更新与卸载)。
+
 **手动安装源码**　准备 Git、Node.js 20.9.0 或以上版本（推荐 22 或 24）、npm 和 After Effects（推荐 2025 或更高版本）。在 AE 的「首选项 → 脚本和表达式」中勾选「允许脚本写入文件和访问网络」（`Allow Scripts to Write Files and Access Network`）。
 
 在 AE 界面中为原生图形输出单帧或联系表无需 FFmpeg。音频解码、MP4 预览和 `aerender` 后台抽帧需要 FFmpeg。
@@ -79,7 +85,7 @@ cd ae-mcp-studio
 
 脚本按需安装依赖、打开 CEP 调试模式（`PlayerDebugMode`），并链接面板和 AI 工艺手册。`main` 直接使用 AE 内置 CEP 接口，无需下载 `CSInterface.js`。请保留安装目录，重启 AE 后打开「窗口 → 扩展 → AE MCP Studio」，使用期间保持面板打开。
 
-**源码版配置示例**　Windows 安装版请直接使用完成页或面板复制的配置，保留内置 Node.js 的完整路径。使用本地 `stdio` 时，客户端会按需启动服务。以下示例适用于采用 `mcpServers` 的 JSON 配置。请将示例路径改为实际的绝对路径，将 `ae-studio` 合并到已有服务列表中。其他格式见 [AI 辅助部署指南](docs/AGENT-SETUP.md)。
+**源码版配置示例**　独立安装版请直接使用向导或面板复制的配置，保留内置 Node.js 的完整路径。使用本地 `stdio` 时，客户端会按需启动服务。以下示例适用于采用 `mcpServers` 的 JSON 配置。请将示例路径改为实际的绝对路径，将 `ae-studio` 合并到已有服务列表中。其他格式见 [AI 辅助部署指南](docs/AGENT-SETUP.md)。
 
 ```json
 {

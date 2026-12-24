@@ -99,6 +99,19 @@ test("each source returns one action and untrusted URLs or mismatched packages n
   assert.match(zip.prompt, /new directory/);
 });
 
+test("only a matching Apple silicon installer can be offered on an arm64 Mac", async () => {
+  const mac = "AE-MCP-Studio-0.10.1-mac-arm64.dmg";
+  const uri = base + "/download/v0.10.1/" + mac;
+  const { options } = setup({ ...latest, assets: [...latest.assets, { name: mac, browser_download_url: uri }] });
+  const { release } = await check(options);
+  const apple = { ...options, platform: "darwin", arch: "arm64" };
+  assert.deepEqual(actionFor(release, apple), { type: "download", url: uri });
+  assert.deepEqual(actionFor(release, options), { type: "download", url });
+  assert.equal(actionFor(release, { ...apple, arch: "x64" }).type, "details");
+  assert.equal(actionFor({ ...release, assets: [name] }, apple).type, "details");
+  assert.equal(actionFor(release, { ...apple, kind: "git" }).type, "git");
+});
+
 function responses(...steps) {
   const urls = [];
   function get(endpoint, settings, receive) {

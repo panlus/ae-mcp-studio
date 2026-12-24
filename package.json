@@ -15,6 +15,7 @@
     "start:http": "node server/index.mjs --http",
     "build:win-runtime": "node scripts/build-win-runtime.mjs",
     "build:win-installer": "node scripts/build-win-installer.mjs",
+    "build:mac": "node scripts/build-mac.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

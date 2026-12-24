@@ -2,7 +2,7 @@
 
 **当前 `main` 提供 27 个 MCP 工具，支持在 After Effects 中读取工程、编辑原生图层和关键帧、输出预览。** 面板使用 AE 自带的 CEP 接口，客户端通过本地 Node.js 进程调用工具。Windows 有真机记录，macOS 安装与创作流程仍待真机验证。
 
-本文按 0.4.0 整理。Windows x64 安装版使用独立的 Node.js 运行环境，支持修复、迁移、卸载和面板更新提示。macOS 仍通过源码部署。核查差异时记录版本号和构建号，或源码的 Git 提交。
+本文按 0.4.0 整理。Windows x64 安装版使用独立的 Node.js 运行环境，支持修复、迁移、卸载和面板更新提示。Apple Silicon Mac 预览版采用用户级应用和链接，保留源码部署。核查差异时记录版本号和构建号，或源码的 Git 提交。
 
 [安装与更新](AGENT-SETUP.md) · [中文使用指南](GUIDE.zh-CN.md) · [属性路径](PROPERTY-PATHS.md) · [版本变更](../CHANGELOG.md)
 
@@ -41,6 +41,7 @@ flowchart TD
 | `library/bundled/`、`cep/user-data.cjs` | 内置片段随程序分发。面板与服务端共用[个人目录](GUIDE.zh-CN.md#16-个人片段与素材来源)，索引存放在缓存目录。 |
 | `cep/legacy.cjs`、`scripts/migrate-user-data.mjs` | 识别旧版面板，检查并导入旧版 `library/user/`。 |
 | `scripts/build-win-runtime.mjs`、`scripts/verify-win-runtime.mjs` | 构建与检测 Windows x64 独立运行验证包。 |
+| `scripts/build-mac.mjs`、`scripts/installer/mac-*` | Mac ARM64 构建、安装向导、检查、迁移、修复和卸载。 |
 | `scripts/build-win-installer.mjs`、`scripts/installer/` | Windows x64 安装包构建、安装向导和按需维护。 |
 | `cep/connection.cjs`、`cep/updates.cjs`、`cep/studio-actions.js` | 接入配置生成、正式发行版检查和面板交互。安装完成页与面板共用接入模块。 |
 | `skills/ae-mcp-studio/` | [制作手册](../skills/ae-mcp-studio/SKILL.md)与按需阅读的合成、脚本和插件经验。 |
@@ -109,6 +110,10 @@ flowchart TD
 Red Giant Universe 曾在部分环境中导致界面挂起。默认名单可通过用户目录下 `ae-mcp-studio/config.json` 的 `guiHazardPatterns` 调整。后台抽帧默认对至多 3 帧逐帧发起渲染，更多帧按区间渲染再按解码帧序号提取。选择临时旁路时，工具在输出后尝试恢复效果开关，应检查恢复结果。
 
 ## 5. 版本沿革与验证范围
+
+**Apple Silicon Mac 预览包**　使用 Node.js 24、npm 和 Git，运行 `npm run build:mac`，输出到空的新目录 `tmp/mac-arm64`，也可在命令后加 `-- <新目录>`。构建时校验官方 Node 24.16.0、锁定依赖及 [Mac 原生库](../third-party/macOS-arm64.md)。Apple Silicon 主机需要 Xcode 命令行工具，生成的 DMG 使用本机签名，未做 Developer ID 签名和公证。Windows 维护者另需 Python 3，生成保留执行权限的应用 ZIP。静态校验无法代替运行 Mac 程序。
+
+`Mac Apple Silicon` 工作流在独立的 `build/mac-arm64-*` 分支或手动触发后，运行中英文自检，并从只读挂载卷验证安装、修复和卸载。测试使用临时用户目录和独立偏好域。它不发布 Release。真机联测另需 AE、CEP 面板及用户的客户端。
 
 **Windows x64 安装程序**　准备 Git、Node.js 24、npm 和官方 Inno Setup 6，在仓库根目录运行 `npm run build:win-installer`。可用 `ISCC` 指定 `ISCC.exe` 的完整路径。构建会核对 Node.js 及其许可文件的 SHA-256，在新目录中依据 `package-lock.json` 安装生产依赖，检查面板文件和内置运行环境，然后编译安装向导。
 

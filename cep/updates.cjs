@@ -208,9 +208,12 @@ function actionFor(release, options = {}) {
       "请从 " + url + " 下载源码 ZIP，解压到新目录。保留原目录 " + root + "，迁移个人数据，更新面板链接和客户端路径后验证 ae_status。";
     return { type: "zip", url, prompt };
   }
-  const windows = (options.platform || process.platform) === "win32" && (options.arch || process.arch) === "x64";
-  const name = "AE-MCP-Studio-" + release.version + "-win-x64.exe";
-  if (options.kind === "bundled" && windows && Array.isArray(release.assets) && release.assets.includes(name)) {
+  const platform = options.platform || process.platform;
+  const arch = options.arch || process.arch;
+  const suffix = platform === "win32" && arch === "x64" ? "win-x64.exe"
+    : platform === "darwin" && arch === "arm64" ? "mac-arm64.dmg" : null;
+  const name = "AE-MCP-Studio-" + release.version + "-" + suffix;
+  if (options.kind === "bundled" && suffix && Array.isArray(release.assets) && release.assets.includes(name)) {
     return { type: "download", url: releases + "/download/" + tag + "/" + name };
   }
   return { type: "details", url };

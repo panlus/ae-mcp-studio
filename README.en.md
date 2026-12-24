@@ -11,7 +11,7 @@ An MCP server + CEP panel for professional motion design: build comps, animate, 
 >
 > ![contact sheet](docs/media/contact-sheet.jpg)
 
-**0.4.0 · Windows x64**　You only need `AE-MCP-Studio-0.4.0-win-x64.exe`. If you have the installer, follow [Quick start](#quick-start). Check the assets on [GitHub Releases](https://github.com/panlus/ae-mcp-studio/releases) for public availability. On macOS, use the source setup. See the [changelog](CHANGELOG.md).
+**0.4.0 · Windows x64**　You only need `AE-MCP-Studio-0.4.0-win-x64.exe`. If you have the installer, follow [Quick start](#quick-start). Check the assets on [GitHub Releases](https://github.com/panlus/ae-mcp-studio/releases) for public availability. An Apple silicon preview is available for testing on macOS 13.5 or later. See the [changelog](CHANGELOG.md).
 
 `ae_keyframe(get)` returns separate timelines and static values for separated Position. List the effect instance before editing it. Check [property paths and error details](docs/PROPERTY-PATHS.md#reading-and-editing-properties) before retrying.
 
@@ -64,6 +64,12 @@ Choose **AE MCP Studio → Verify Installation** in the Start menu to check the 
 
 Before repair, upgrade or removal, save your project and close AE and any AI clients using this installation. If setup is interrupted or files are in use, close those apps and rerun the same installer in the original directory. To import older data, open **导入旧版数据** (Import legacy data) from the Start menu. Enter or drag in the old folder if prompted, review the preview and press Y to confirm.
 
+**Mac preview · Apple silicon**
+
+1. Save your work and quit After Effects and any clients using the server. Open `AE-MCP-Studio-0.4.0-mac-arm64.dmg` or extract the matching ZIP in Finder on the Mac. Open `AE MCP Studio.app` and install into `~/Applications`. Node.js is included. Setup needs neither Git nor npm.
+2. Copy the setup prompt to your AI client. Restart After Effects, allow script file and network access, open **Window → Extensions → AE MCP Studio** and check the project with `ae_status`.
+3. Open the installed app to verify the installation, import legacy data or uninstall. Reopen the downloaded copy to update or repair. The app has no Developer ID signature or Apple notarization. Testing with After Effects on Mac is pending.
+
 **Manual setup from source** requires Git, Node.js 20.9.0 or later (22 or 24 recommended), npm and After Effects (2025 or newer recommended). In AE, enable **Preferences → Scripting & Expressions → Allow Scripts to Write Files and Access Network**.
 
 You can render native shapes as single frames and contact sheets in the AE interface without FFmpeg. Audio decoding, MP4 previews and frame extraction via `aerender` require FFmpeg.
@@ -82,7 +88,7 @@ cd ae-mcp-studio
 
 The script installs dependencies as needed, enables CEP `PlayerDebugMode` and links the CEP panel and agent craft guide. Keep the installation directory in place. The current source uses AE’s native CEP runtime directly, so you can skip the `CSInterface.js` download. Restart AE, open **Window → Extensions → AE MCP Studio** and keep the panel open.
 
-**Source configuration example**　For the Windows installer, use the configuration copied from the wizard or panel and retain the full path to the bundled Node.js runtime. In stdio mode, the client starts the server on demand. For JSON clients that use `mcpServers`, replace the example path with the actual absolute path and merge `ae-studio` into the existing server list.
+**Source configuration example**　For either installer, use the configuration copied from the wizard or panel and retain the full path to the bundled Node.js runtime. In stdio mode, the client starts the server on demand. For JSON clients that use `mcpServers`, replace the example path with the actual absolute path and merge `ae-studio` into the existing server list.
 
 ```json
 {
