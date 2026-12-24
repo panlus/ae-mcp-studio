@@ -88,6 +88,7 @@ function AEMCP_STUDIO_projectTarget() {
     // invalid FolderItem with === can throw "Object is invalid" in AE 27.
     try { sameRoot = AEMCP_STUDIO.projectRoot === root; } catch (invalidRoot) {}
     if (!sameRoot) {
+        if (AEMCP_STUDIO.projectRoot && AEMCP_STUDIO.renderBypass) AEMCP_STUDIO.renderBypass = [];
         AEMCP_STUDIO.projectRoot = root;
         AEMCP_STUDIO.projectId = new Date().getTime() + "-" + Math.random();
     }
@@ -121,11 +122,16 @@ function AEMCP_STUDIO_runFile(reqPath) {
         // evalScript queue. A check before dispatch alone would race File > Open.
         var target = AEMCP_STUDIO_projectTarget();
         var isReadOnly = AEMCP_STUDIO.readOnlyOps[req.op] === true;
-        var writes = !isReadOnly || req.op === "render_frame" || req.op === "render_bypass_restore";
+        var writes = !isReadOnly || req.op === "aerender_preflight" || req.op === "render_frame" || req.op === "render_bypass_restore";
         if (writes || req.expectedProject) {
             AEMCP_STUDIO_checkProject(req.expectedProject, target);
         }
 
+        // A preview can temporarily disable effects in shared precomps. Never
+        // save or edit that transient state if its client has disconnected.
+        if (writes && req.op !== "render_bypass_restore" && AEMCP_STUDIO.renderBypass && AEMCP_STUDIO.renderBypass.length) {
+            throw new Error("BYPASS_PENDING: wait for the preview to restore temporary effect switches. Inspect effects if the preview client disconnected.");
+        }
         if (req.suppressDialogs !== false) {
             try {
                 app.beginSuppressDialogs();
@@ -134,8 +140,8 @@ function AEMCP_STUDIO_runFile(reqPath) {
             } catch (eSup) {}
         }
 
-        // Saving is not undoable. Opening a file changes the active project's undo stack.
-        var fileOp = req.op === "project_open" || req.op === "project_save" || req.op === "project_snapshot_prep";
+        // Saving and rendering are not undoable. Opening a file changes the undo stack.
+        var fileOp = req.op === "project_open" || req.op === "project_save" || req.op === "project_snapshot_prep" || req.op === "rq_start";
         if (!fileOp && !isReadOnly && req.undo !== false) {
             var undoLabel = req.undoName ? String(req.undoName) : ("AE MCP Studio: " + req.op);
             app.beginUndoGroup(undoLabel);

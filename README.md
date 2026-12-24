@@ -33,13 +33,16 @@ Windows 11 上的 AE 2027（`27.0x78`）已实测属性寻址、关键帧、面�
 | **工程保护** | 系统弹窗检测、不劫持当前工程路径的 `.aep` 快照、单步撤销批处理、随机令牌校验的本地回环桥接，可与其他 AE 扩展共存。 |
 | **第三方插件守护** | 出图前扫描合成及其预合成。检测到名单内的启用效果时，默认转到 `aerender` 后台抽帧。 |
 | **Agent 工艺手册** | `skills/ae-mcp-studio/`：渐进式加载的专业工艺知识库（混合三维预合成、ES3 / AE 2027 踩坑记录、实战笔记），带*纠错提议*机制沉淀经验。 |
-| **工具组织** | 26 个工具按对象和任务分类，其中多数工具通过 `action` 选择具体操作。 |
+| **渲染与任务** | `ae_render_queue` 可启动指定队列项或调用独立 `aerender`。用 `ae_task` 查询进度、按编号取消和找回本次会话的结果。视频交付前核验尺寸、帧率、时长和末帧。 |
+| **工具组织** | 27 个工具按对象和任务分类，其中多数工具通过 `action` 选择具体操作。 |
 
-## 工具一览（26 个）
+## 工具一览（27 个）
 
-`ae_status` `ae_dialog` `ae_eval_jsx` `ae_project` `ae_comp` `ae_effect` `ae_render_visual` · `ae_layer` `ae_property` `ae_keyframe` `ae_expression` `ae_shape` `ae_text` `ae_mask` `ae_3d` `ae_footage` `ae_item` `ae_marker` `ae_guide` `ae_render_queue` `ae_app` `ae_batch` · `ae_audio` `ae_assets` `ae_preset` `ae_library`
+`ae_status` `ae_dialog` `ae_task` `ae_eval_jsx` `ae_project` `ae_comp` `ae_effect` `ae_render_visual` · `ae_layer` `ae_property` `ae_keyframe` `ae_expression` `ae_shape` `ae_text` `ae_mask` `ae_3d` `ae_footage` `ae_item` `ae_marker` `ae_guide` `ae_render_queue` `ae_app` `ae_batch` · `ae_audio` `ae_assets` `ae_preset` `ae_library`
 
 核心特性：Cubic-Bezier 贝塞尔曲线 → AE 速度/影响度转换、三大文字动画器选择器与可变字体轴、`explode_groups` 形状拆组、现代轨道遮罩（Track Matte）、Classic / Advanced 3D / Cinema 4D 渲染器搭配 `hybrid_precomp` 与世界空间 `link_camera`、舞台 LED 多屏切片 `slice_screens`、以及探测未知插件下拉枚举的 `probe_enum`。
+
+**长任务**　开启 `background: true` 后可立即取得 `taskId`。在同一会话用 `ae_task` 的 `status`、`result` 或 `cancel` 操作，超时先查原任务。队列中有条目时可从 `templates` 查本机模板。启动渲染前准备新输出路径，并安装 FFmpeg 和 ffprobe。参见[任务与渲染示例](docs/GUIDE.zh-CN.md#任务与渲染)。
 
 ## 系统架构
 

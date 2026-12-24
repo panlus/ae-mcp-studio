@@ -47,8 +47,8 @@ export function registerDialogTool(server, bridge) {
           let targetHandle = args.handle;
           if (!targetHandle) {
             const probed = await detectAeDialogs();
-            if (!probed.dialogs || probed.dialogs.length === 0) {
-              return { dismissed: false, reason: "No visible modal dialogs detected" };
+            if (probed.processCount !== 1 || probed.dialogs?.length !== 1) {
+              return { dismissed: false, reason: "Select a specific dialog in a single active AE instance" };
             }
             targetHandle = probed.dialogs[0].handle;
           }

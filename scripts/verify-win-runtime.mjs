@@ -91,11 +91,11 @@ async function checkServer(env, cwd, { sharp, png }) {
     const { tools } = await client.listTools({}, opts);
     const names = new Set(tools.map(tool => tool.name));
     result.toolCount = tools.length;
-    check(tools.length === 26 && names.size === 26 && ["ae_status", "ae_comp", "ae_library"].every(n => names.has(n)),
-      tr("应列出 26 个不同工具，实际 " + names.size + " 个", "Expected 26 distinct tools, got " + names.size));
+    check(tools.length === 27 && names.size === 27 && ["ae_status", "ae_comp", "ae_library", "ae_task"].every(n => names.has(n)),
+      tr("应列出 27 个不同工具，实际 " + names.size + " 个", "Expected 27 distinct tools, got " + names.size));
     pass(tr(
-      "独立 MCP 服务 " + result.server.version + " 已通过 stdio 握手，列出 26 个工具",
-      "Standalone MCP server " + result.server.version + " completed stdio handshake with 26 tools"
+      "独立 MCP 服务 " + result.server.version + " 已通过 stdio 握手，列出 27 个工具",
+      "Standalone MCP server " + result.server.version + " completed stdio handshake with 27 tools"
     ));
 
     stage = tr("内置片段", "Bundled snippets");

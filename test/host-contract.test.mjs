@@ -9,9 +9,9 @@ test("AC-091 production loader exactly covers its nine-file manifest and unique 
   assert.deepEqual(plain(f.studio.loadErrors), []);
   assert.deepEqual(f.loaded, ["vendor/json2.js", "core.jsx", "project_comp.jsx", "effect.jsx", "render_io.jsx", "layer_prop.jsx", "shape_text_mask.jsx", "scene3d_io.jsx", "phase3_io.jsx"]);
   assert.deepEqual(f.loaded.filter(p => p.endsWith(".jsx")).sort(), fs.readdirSync(jsxRoot).filter(p => p.endsWith(".jsx") && p !== "host.jsx").sort());
-  // Current source has 125 literal registrations, including four panel_* operations.
+  // Current source has 128 literal registrations, including four panel_* operations.
   // Keep the historical report's 121-extractable-op claim separate from this live inventory.
-  assert.equal(Object.keys(f.studio.ops).length, 125);
+  assert.equal(Object.keys(f.studio.ops).length, 128);
   assert.equal(new Set(f.registrations).size, f.registrations.length);
 });
 

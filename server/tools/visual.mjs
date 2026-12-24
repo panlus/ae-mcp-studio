@@ -3,7 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { findAerender, findFfmpeg, getClipboardImagePath } from "../../platform/index.mjs";
+import { findFfmpeg, getClipboardImagePath } from "../../platform/index.mjs";
+import { frameBoundary, prepareAerender } from "../services/render-background.mjs";
+import { publishNewVideo, requireNewVideo, verifyRenderOutput } from "../services/render-output.mjs";
 import {
   buildAlphaView,
   buildContactSheet,
@@ -61,7 +63,7 @@ export function registerVisualTool(server, bridge) {
         startTime: z.number().min(0).optional().describe("Range start time in seconds (for preview_video / onion_skin)."),
         endTime: z.number().min(0).optional().describe("Range end in comp-relative seconds (exclusive for preview_video)."),
         count: z.number().int().min(2).max(48).optional().describe("Sample count when 'times' is omitted."),
-        outPath: z.string().optional().describe("Destination output path (auto-generated under temp dir if omitted)."),
+        outPath: z.string().optional().describe("Destination output path (auto-generated under temp dir if omitted). preview_video requires a new filename."),
         imagePath: z.string().optional().describe("Existing PNG path to reuse instead of rendering at 'time'."),
         referencePath: z.string().optional().describe("Reference image path for action='compare_ref'."),
         fromClipboard: z.boolean().optional().describe("Use OS clipboard image as referencePath in compare_ref."),
@@ -149,15 +151,10 @@ export function registerVisualTool(server, bridge) {
   }
 
   async function aerenderContext(args, state) {
-    const proj = await bridge.callOp("project_info", { limit: 1 });
-    if (!proj?.file) {
-      throw new Error("AERENDER_NEEDS_SAVED_PROJECT: aerender reads the .aep on disk. Save the project first, or use a GUI frames preview (thirdPartyPolicy='bypass' for Universe layout previews).");
-    }
-    if (proj.dirty) {
-      throw new Error("AERENDER_NEEDS_SAVE: aerender reads the .aep on disk, but the project has unsaved changes. Save first, or use a GUI frames preview (thirdPartyPolicy='bypass' for Universe layout previews).");
-    }
-    const compMeta = await compContext(args, state);
-    return { ...compMeta, projectPath: proj.file, compName: compMeta.name };
+    const meta = await compContext(args, state);
+    const ctx = await prepareAerender(bridge, `@id:${meta.id}`, meta);
+    state.engine = "aerender";
+    return ctx;
   }
 
   // Render several frames in one aerender pass when the comp needs it; GUI comps are rendered lazily.
@@ -170,11 +167,10 @@ export function registerVisualTool(server, bridge) {
     state.tempDirs.push(dir);
     const items = times.map((t, i) => ({ time: resolveFrameTime(ctx, t).time, path: path.join(dir, `p_${String(i).padStart(3, "0")}.png`) }));
     await renderFramesWithAerender({
-      aerenderPath: await findAerender(),
       ffmpegPath: await findFfmpeg(),
       ...ctx,
       items,
-      timeoutMs: Math.max(args.timeoutMs || 0, 300000)
+      timeoutMs: args.timeoutMs || 300000
     });
     for (const it of items) state.cache.set(resolveFrameTime(ctx, it.time).frameIndex, it.path);
   }
@@ -362,41 +358,62 @@ export function registerVisualTool(server, bridge) {
       if (args.action === "preview_video") {
         const ffmpegPath = await findFfmpeg();
         if (!ffmpegPath) throw new Error("ffmpeg binary not found; required for preview_video");
-        const outPath = args.outPath || path.join(defaultOutDir(), `preview_${slug}.mp4`);
+        const destination = args.outPath || path.join(defaultOutDir(), `preview_${crypto.randomUUID()}.mp4`);
+        requireNewVideo(destination);
+        fs.mkdirSync(path.dirname(destination), { recursive: true });
+        const staging = fs.mkdtempSync(path.join(path.dirname(destination), ".ae-preview-"));
+        state.tempDirs.push(staging);
+        const outPath = path.join(staging, "preview" + path.extname(destination));
+        const signal = bridge.taskSignal?.();
+        async function publish(video, range) {
+          signal?.throwIfAborted();
+          bridge.reportProgress?.({ outputPath: destination, phase: "verifying" });
+          const verification = await verifyRenderOutput(outPath, range, { ffmpegPath, signal });
+          signal?.throwIfAborted();
+          await publishNewVideo(outPath, destination);
+          return { ...video, outPath: destination, width: verification.width, height: verification.height, verification };
+        }
         const reqMode = args.previewMode || "auto";
         const compMeta = await compContext(args, state);
         const stSec = Math.max(0, args.startTime ?? 0);
         const enSec = Math.min(compMeta.duration, args.endTime ?? compMeta.duration);
         if (!(enSec > stSec)) throw new Error("preview_video requires a non-empty forward range within the comp");
         const span = enSec - stSec;
+        bridge.reportProgress?.({ phase: "preview", outputPath: destination, compId: compMeta.id, startTime: stSec, endTime: enSec });
 
         if (reqMode === "aerender") {
           const ctx = await aerenderContext(args, state);
           const fd = compMeta.frameDuration || 1 / compMeta.frameRate;
-          const lastTime = (Math.ceil(enSec / fd - 1e-7) - 1) * fd;
-          const aerenderPath = await findAerender();
-          return await buildPreviewVideo({
+          const lastTime = (Math.ceil(frameBoundary(compMeta, enSec)) - 1) * fd;
+          const startFrame = resolveFrameTime(compMeta, stSec).aerenderFrame;
+          const endFrame = resolveFrameTime(compMeta, lastTime).aerenderFrame;
+          const video = await buildPreviewVideo({
             ffmpegPath,
-            aerenderPath,
+            aerenderPath: ctx.aerenderPath,
+            checkSource: ctx.checkSource,
+            signal,
             mode: "aerender",
             projectPath: ctx.projectPath,
-            compName: compMeta.name,
-            startFrame: resolveFrameTime(compMeta, stSec).aerenderFrame,
-            endFrame: resolveFrameTime(compMeta, lastTime).aerenderFrame,
+            compName: ctx.compName,
+            startFrame,
+            endFrame,
             rsTemplate: args.rsTemplate,
             omTemplate: args.omTemplate,
             width: args.maxWidth || 960,
             outPath,
             timeoutMs: args.timeoutMs || 180000
           });
+          const duration = (endFrame - startFrame + 1) * fd;
+          return await publish({ ...video, startFrame, endFrame, duration, comp: ctx.name, solo: ctx.solo,
+            sourceWidth: ctx.width, sourceHeight: ctx.height }, { frameRate: ctx.frameRate, duration });
         }
 
         const fps = args.fps || 8;
         const cap = args.maxFrames || 40;
         const fd = compMeta.frameDuration || 1 / compMeta.frameRate;
         const firstFrame = resolveFrameTime(compMeta, stSec).frameIndex;
-        const sourceFrames = Math.max(1, Math.ceil(enSec / fd - 1e-7) - firstFrame);
-        const frameCount = Math.max(1, Math.min(cap, Math.ceil(span * fps - 1e-7), sourceFrames));
+        const sourceFrames = Math.max(1, Math.ceil(frameBoundary(compMeta, enSec)) - firstFrame);
+        const frameCount = Math.max(1, Math.min(cap, Math.ceil(span * fps - 1e-4), sourceFrames));
         const outputFps = frameCount / span;
 
         const tmpDir = fs.mkdtempSync(path.join(defaultOutDir(), "vidframes_"));
@@ -409,11 +426,14 @@ export function registerVisualTool(server, bridge) {
         for (let i = 0; i < frameCount; i++) {
           const t = vidTimes[i];
           const frameFile = path.join(tmpDir, `f_${String(i + 1).padStart(4, "0")}.png`);
+          signal?.throwIfAborted();
           await renderFrame(args, policy, state, t, frameFile, flushTimeout);
+          bridge.reportProgress?.({ framesReady: i + 1, totalFrames: frameCount });
         }
 
         const res = await buildPreviewVideo({
           ffmpegPath,
+          signal,
           mode: "frames",
           framePattern: path.join(tmpDir, "f_%04d.png"),
           fps: outputFps,
@@ -421,7 +441,8 @@ export function registerVisualTool(server, bridge) {
           outPath,
           timeoutMs: args.timeoutMs || 120000
         });
-        return { ...res, frameCount, duration: span, hasAudio: false, startTime: stSec, endTime: enSec, comp: compMeta.name };
+        return await publish({ ...res, frameCount, duration: span, hasAudio: false, startTime: stSec, endTime: enSec,
+          comp: compMeta.name }, { frameRate: outputFps, duration: span });
       }
 
       if (args.action === "crop") {

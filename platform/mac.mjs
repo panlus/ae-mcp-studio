@@ -36,7 +36,7 @@ export async function detectAeDialogs() {
           dialogs.push({ handle: String(i), className: subrole, title, text: texts.filter(Boolean).join('\\n'), buttons });
         }
       }
-      JSON.stringify({ supported: true, running: true, dialogs });
+      JSON.stringify({ supported: true, running: true, processCount: procs.length, dialogs });
     }
   `;
   try {
@@ -53,18 +53,18 @@ export async function detectAeDialogs() {
 }
 
 export async function dismissWhitelistedDialog(handle, buttonText = "OK") {
+  if (!/^\d+$/.test(String(handle))) return { dismissed: false, reason: "Missing window index" };
   const safeBtn = String(buttonText || "OK").replace(/"/g, '\\"');
   const script = `
     tell application "System Events"
       set aeProcs to (every process whose name contains "After Effects")
-      if (count of aeProcs) is 0 then return "no_proc"
+      if (count of aeProcs) is not 1 then return "ambiguous_instance"
       tell item 1 of aeProcs
-        repeat with w in windows
-          if exists button "${safeBtn}" of w then
-            click button "${safeBtn}" of w
-            return "clicked"
-          end if
-        end repeat
+        set w to window ${Number(handle) + 1}
+        if subrole of w is in {"AXDialog", "AXSystemDialog", "AXFloatingWindow"} and exists button "${safeBtn}" of w then
+          click button "${safeBtn}" of w
+          return "clicked"
+        end if
       end tell
     end tell
     return "not_found"

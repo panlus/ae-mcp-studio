@@ -378,6 +378,7 @@
 
   var queue = [];
   var activeCall = null;
+  var bypassOwner = null;
   var logBuffer = [];
 
   function $(id) {
@@ -507,6 +508,7 @@
       host: "127.0.0.1",
       token: token,
       projectGuard: 1,
+      taskProtocol: 1,
       pid: process.pid,
       extRoot: extRoot,
       dialogPolicy: dialogPolicy,
@@ -634,13 +636,78 @@
     return msg;
   }
 
+  // Opaque, per-host-call tickets never appear on /health. The original
+  // evalScript callback is authoritative even after HTTP timeout or reset.
+  var tickets = new Map();
+  function trimTickets() {
+    var now = Date.now(), count = 0, bytes = 0;
+    Array.from(tickets.keys()).reverse().forEach(function (id) {
+      var entry = tickets.get(id);
+      if (entry.finished === undefined) return;
+      bytes += entry.size || 0;
+      if (++count > 64 || now - entry.finished > 180000 || (count > 1 && bytes > 16777216)) tickets.delete(id);
+    });
+  }
+
+  function finishTicket(job, state, result) {
+    if (!job.ticket || job.ticket.finished) return;
+    var ticket = job.ticket;
+    ticket.state = state;
+    ticket.finished = Date.now();
+    ticket.result = result;
+    ticket.size = result ? JSON.stringify(result).length * 2 : 0;
+    delete ticket.job;
+    tickets.delete(job.id);
+    tickets.set(job.id, ticket);
+    if (job.cancelFile) {
+      try { if (fs.existsSync(job.cancelFile)) fs.unlinkSync(job.cancelFile); } catch (_) {}
+    }
+    trimTickets();
+  }
+
+  function taskRequest(body) {
+    trimTickets();
+    var ticket = tickets.get(body.ticket);
+    if (!ticket && body.cancel === true && /^[a-f0-9-]{36}$/.test(body.ticket)) {
+      // Cancellation can win the race against a slower request body.
+      tickets.set(body.ticket, { state: "cancelled", finished: Date.now() });
+      return { state: "cancelled" };
+    }
+    if (!ticket) return { state: "missing" };
+    var job = ticket.job;
+    if (body.cancel === true && job) {
+      var index = queue.indexOf(job);
+      if (index >= 0) {
+        queue.splice(index, 1);
+        job.detachClient();
+        finishTicket(job, "cancelled");
+        job.resolve({ ok: false, error: { code: "TASK_CANCELLED", message: "Cancelled before dispatch." } });
+        updateUI();
+      } else {
+        job.cancelled = true;
+        if (job.cancelFile) fs.writeFileSync(job.cancelFile, "cancel", "utf8");
+      }
+    }
+    return { state: ticket.state, result: body.result === true ? ticket.result : undefined };
+  }
+
   function pumpQueue() {
     if (activeCall || queue.length === 0) {
       updateUI();
       return;
     }
-    var job = queue.shift();
+    // Effects in a shared precomp stay disabled until the PNG has flushed.
+    // Give the matching restore priority over edits/saves from any client.
+    var index = 0;
+    if (bypassOwner) {
+      index = queue.findIndex(function (item) {
+        return item.reqObj.op === "render_bypass_restore" && item.reqObj.args.requestId === bypassOwner;
+      });
+      if (index < 0) return;
+    }
+    var job = queue.splice(index, 1)[0];
     if (job.detachClient) job.detachClient();
+    if (job.ticket) job.ticket.state = "running";
     var jobId = crypto.randomBytes(4).toString("hex");
     activeCall = {
       id: jobId,
@@ -652,7 +719,7 @@
     if (readingStatus) {
       lastProject = null;
       panelTarget = null;
-      hostInfo.scriptingFileNetworkEnabled = null;
+      if (job.kind === "reload" || !job.reqObj.expectedProject) hostInfo.scriptingFileNetworkEnabled = null;
     }
     if (job.kind === "reload") {
       jsxLoaded = false;
@@ -677,6 +744,7 @@
       if (activeCall && activeCall.id === jobId) activeCall.timedOut = true;
       var err = new Error("ExtendScript timeout after " + job.timeoutMs + "ms (op=" + job.reqObj.op + "). AE may still be running; the queue waits for its callback.");
       addLog("TIMEOUT " + describeJob() + " · " + t("inspectChanges"), "warn");
+      err.code = "TIMEOUT";
       job.reject(err);
       // Neither timeout nor reset can stop an evalScript already sent to AE.
     }, job.timeoutMs);
@@ -687,10 +755,21 @@
       clearTimeout(timer);
       job.reject(new Error("Active call manually released; the old host operation may still be running"));
     };
-    var isTimedOut = function () { return timedOut; };
+    var isTimedOut = function () { return timedOut || job.cancelled; };
     var finishJob = function (err, data) {
       if (finished) return;
       finished = true;
+      finishTicket(job, err ? "unknown" : "finished", data);
+      if (job.reqObj.op === "render_frame" && data && data.ok && data.data && data.data.pendingBypassRestore > 0) {
+        var owner = job.reqObj.args.requestId;
+        bypassOwner = owner;
+        // A disconnected preview cannot permanently block reads. The host
+        // still checks for unresolved effects before writes.
+        setTimeout(function () {
+          if (bypassOwner === owner) { bypassOwner = null; pumpQueue(); }
+        }, 15000);
+      }
+      if (job.reqObj.op === "render_bypass_restore" && job.reqObj.args.requestId === bypassOwner) bypassOwner = null;
       clearTimeout(timer);
       if (activeCall && activeCall.id === jobId) {
         activeCall = null;
@@ -706,7 +785,11 @@
           panelTarget = data.projectTarget || null;
         }
       }
-      if (!timedOut && data && ((data.error && data.error.code === "PROJECT_CHANGED") ||
+      var guardFailure = function (row) {
+        return row && (row.code === "PROJECT_CHANGED" || row.code === "PROJECT_UNCONFIRMED");
+      };
+      if (!timedOut && data && (guardFailure(data.error) ||
+          (job.reqObj.op === "batch_run" && data.data && Array.isArray(data.data.results) && data.data.results.some(guardFailure)) ||
           (data.ok && (job.reqObj.op === "project_open" ||
            (job.reqObj.op === "project_save" && job.reqObj.args.saveAsPath))))) {
         lastProject = null;
@@ -761,11 +844,32 @@
           reject(new Error("Client disconnected before dispatch"));
           return;
         }
+        if (reqObj.op === "batch_run") delete reqObj.args.__cancelFile;
+        if (client.ticket) {
+          trimTickets();
+          var prior = tickets.get(client.ticket);
+          if (prior && prior.state === "cancelled") {
+            resolve({ ok: false, error: { code: "TASK_CANCELLED", message: "Cancelled before dispatch." } });
+            return;
+          }
+          if (!/^[a-f0-9-]{36}$/.test(client.ticket) || prior) {
+            reject(new Error("Invalid or repeated operation ticket"));
+            return;
+          }
+          job.id = client.ticket;
+          job.ticket = { state: "queued", job: job };
+          tickets.set(client.ticket, job.ticket);
+          if (reqObj.op === "batch_run") {
+            job.cancelFile = path.join(os.tmpdir(), "ae-studio-stop-" + crypto.randomBytes(16).toString("hex"));
+            reqObj.args.__cancelFile = job.cancelFile;
+          }
+        }
         var cancel = function () {
           var index = queue.indexOf(job);
           if (index < 0) return; // Already dispatched: wait for the real callback.
           queue.splice(index, 1);
           job.detachClient();
+          finishTicket(job, "cancelled");
           reject(new Error("Client disconnected before dispatch"));
           updateUI();
         };
@@ -787,6 +891,7 @@
     while (queue.length > 0) {
       var job = queue.shift();
       if (job.detachClient) job.detachClient();
+      finishTicket(job, "cancelled");
       job.reject(new Error(message));
     }
     updateUI();
@@ -866,6 +971,14 @@
       return sendJson(res, 401, { ok: false, error: { code: "UNAUTHORIZED", message: "Missing or invalid X-AE-Studio-Token" } });
     }
 
+    if (req.method === "POST" && urlPath === "/task") {
+      return readJsonBody(req).then(function (body) {
+        sendJson(res, 200, taskRequest(body));
+      }).catch(function (e) {
+        sendJson(res, 400, { ok: false, error: { message: e.message } });
+      });
+    }
+
     if (req.method === "POST" && urlPath === "/reset-queue") {
       return readJsonBody(req).then(function (body) {
         var dropped = resetQueue("Queue reset by user/client");
@@ -896,7 +1009,7 @@
       return enqueueOp("reload", { op: "__reload", args: {} }, 15000, { req: req, res: res }).then(function (out) {
         sendJson(res, 200, out);
       }).catch(function (e) {
-        sendJson(res, 500, { ok: false, error: { message: e.message } });
+        sendJson(res, 500, { ok: false, error: { code: e.code, message: e.message } });
       });
     }
 
@@ -912,11 +1025,11 @@
           args: body.args || {},
           undoName: body.undoName || ("AE MCP Studio: " + body.op),
           suppressDialogs: body.suppressDialogs !== false
-        }, timeoutMs, { req: req, res: res, name: body.client }).then(function (out) {
+        }, timeoutMs, { req: req, res: res, name: body.client, ticket: body.ticket }).then(function (out) {
           sendJson(res, 200, out);
         });
       }).catch(function (e) {
-        sendJson(res, 500, { ok: false, error: { message: e.message } });
+        sendJson(res, 500, { ok: false, error: { code: e.code, message: e.message } });
       });
     }
 
@@ -932,11 +1045,11 @@
           args: { code: body.code },
           undoName: body.undoName || "AE MCP Studio: eval_jsx",
           suppressDialogs: body.suppressDialogs !== false
-        }, timeoutMs, { req: req, res: res, name: body.client }).then(function (out) {
+        }, timeoutMs, { req: req, res: res, name: body.client, ticket: body.ticket }).then(function (out) {
           sendJson(res, 200, out);
         });
       }).catch(function (e) {
-        sendJson(res, 500, { ok: false, error: { message: e.message } });
+        sendJson(res, 500, { ok: false, error: { code: e.code, message: e.message } });
       });
     }
 

@@ -179,6 +179,9 @@ export function registerStatusTool(server, bridge, { probeDialogs = detectAeDial
           hostStatus = await bridge.callOp("status", {}, { timeoutMs: 8000, useWatchdog: true });
         }
       } catch (err) {
+        if (err?.code === "BLOCKED_BY_DIALOG" && Array.isArray(err.details?.dialogs)) {
+          dialogs.dialogs = err.details.dialogs.map(({ title, handle }) => ({ title, handle }));
+        }
         bridgeError = { code: err?.code || "BRIDGE_ERROR", message: health ? "Host status read failed" : "Panel health check failed" };
       }
 

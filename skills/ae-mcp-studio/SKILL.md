@@ -35,6 +35,10 @@ Follow these core operational rules whenever driving After Effects via `ae-studi
    - Inspect the rendered PNG(s) directly, fix real issues (collisions, cropped bevels, flat contrast, dead timing), **then stop re-rendering once verified** — do not loop endlessly over invisible tweaks.
    - **Red Giant Universe hangs AE in the GUI** (adding or rendering, script or manual). `ae_effect add` refuses it and `ae_render_visual` renders Universe comps with aerender (save first); apply Universe headless (`AfterFX.com -noui -r script.jsx`). Deep Glow 2, BCC, Sapphire work normally in the GUI. See `references/field-notes.md` (2026-12-01).
 
+6. **Long jobs and video delivery**
+   - For long batches, previews and renders use `background:true` and a unique `requestKey`. Poll `ae_task(status)` and `ae_task(result)` by task ID in the same session. Use targeted cancellation. Check completed, pending and unexecuted steps before making new edits.
+   - Inspect local templates. For one checked queue item pass its index, comp ID and exact new path to `ae_render_queue(start)`. For a saved project with a unique comp name, `aerender` runs independently. Confirm dimensions, timing, Solo, pixel format and last-frame verification before delivery.
+
 ## Progressive Reference Routing
 
 Read only the relevant file(s) for the current task:

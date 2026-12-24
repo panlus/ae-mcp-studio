@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import sharp from "./sharp.mjs";
+import { frameBoundary, runAerender } from "./render-background.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -32,9 +33,9 @@ async function validatePng(filePath) {
 // Seconds are relative to the comp, independent of the displayed start timecode.
 export function resolveFrameTime(comp, time = comp.time ?? 0) {
   const frameDuration = comp.frameDuration || 1 / (comp.frameRate || 30);
-  const lastFrame = Math.max(0, Math.ceil((comp.duration ?? Infinity) / frameDuration - 1e-7) - 1);
+  const lastFrame = Math.max(0, Math.ceil(frameBoundary(comp, comp.duration ?? Infinity)) - 1);
   if (!Number.isFinite(Number(time))) throw new Error("Invalid frame time");
-  const frameIndex = Math.max(0, Math.min(lastFrame, Math.floor(Number(time) / frameDuration + 1e-7)));
+  const frameIndex = Math.max(0, Math.min(lastFrame, Math.floor(frameBoundary(comp, Number(time)))));
   const startFrame = comp.displayStartFrame ?? Math.round((comp.displayStartTime || 0) / frameDuration);
   return { time: frameIndex * frameDuration, frameIndex, aerenderFrame: startFrame + frameIndex };
 }
@@ -608,6 +609,8 @@ export async function buildRefComparison(
 export async function buildPreviewVideo({
   ffmpegPath,
   aerenderPath,
+  signal,
+  checkSource,
   mode = "frames",
   framePattern,
   fps = 8,
@@ -626,7 +629,8 @@ export async function buildPreviewVideo({
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
 
   const targetW = Math.max(160, Math.round(Number(width) || 960));
-  const scaleFilter = `scale='min(iw,${targetW})':-2`;
+  const scaleFilter = `scale='trunc(min(iw,${targetW})/2)*2':-2`;
+  signal?.throwIfAborted();
 
   if (mode === "aerender") {
     if (!aerenderPath) throw new Error("aerender binary not found");
@@ -641,12 +645,15 @@ export async function buildPreviewVideo({
     aeArgs.push("-output", tmpRaw);
 
     try {
-      await execFileAsync(aerenderPath, aeArgs, { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 });
+      await runAerender(aerenderPath, aeArgs, { timeoutMs, signal, checkSource });
+      signal?.throwIfAborted();
+      const rendered = fs.readdirSync(tmpDir).filter(file => /^preview(?:\.[^.]+)?\.(mov|mp4|avi|mxf|m4v)$/i.test(file));
+      if (rendered.length !== 1) throw new Error("aerender did not produce one preview video. Check the output module.");
       await execFileAsync(
         ffmpegPath,
         [
           "-y",
-          "-i", tmpRaw,
+          "-i", path.join(tmpDir, rendered[0]),
           "-vf", scaleFilter,
           "-c:v", "libx264",
           "-pix_fmt", "yuv420p",
@@ -654,7 +661,7 @@ export async function buildPreviewVideo({
           "-movflags", "+faststart",
           outPath
         ],
-        { timeout: timeoutMs, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }
+        { timeout: timeoutMs, signal, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }
       );
       return { outPath, mode: "aerender", width: targetW, sizeBytes: fs.statSync(outPath).size };
     } finally {
@@ -676,7 +683,7 @@ export async function buildPreviewVideo({
       "-movflags", "+faststart",
       outPath
     ],
-    { timeout: timeoutMs, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }
+    { timeout: timeoutMs, signal, windowsHide: true, maxBuffer: 2 * 1024 * 1024 }
   );
   return { outPath, mode: "frames", fps: fps || 8, hasAudio: false, width: targetW, sizeBytes: fs.statSync(outPath).size };
 }
@@ -691,6 +698,8 @@ export async function buildPreviewVideo({
  */
 export async function renderFramesWithAerender({
   aerenderPath,
+  signal,
+  checkSource,
   ffmpegPath,
   projectPath,
   compName,
@@ -729,17 +738,11 @@ export async function renderFramesWithAerender({
       if (rsTemplate) aeArgs.push("-RStemplate", rsTemplate);
       if (omTemplate) aeArgs.push("-OMtemplate", omTemplate);
       aeArgs.push("-output", path.join(tmpDir, `${base}.mp4`));
-      let stdout = "";
-      try {
-        const res = await execFileAsync(aerenderPath, aeArgs, { timeout: timeoutMs, windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
-        stdout = String(res.stdout || "");
-      } catch (e) {
-        const tail = String(e.stdout || e.message || "").split(/\r?\n/).filter((l) => /ERROR|error/.test(l)).slice(-5).join(" | ");
-        throw new Error(`aerender failed for frames ${run.s}-${run.e}: ${tail || e.message}`);
-      }
+      const { stdout } = await runAerender(aerenderPath, aeArgs, { timeoutMs, signal, checkSource });
+      signal?.throwIfAborted();
       // The output module decides the container/extension; pick whatever aerender produced for this base name.
-      const produced = fs.readdirSync(tmpDir).filter((n) => n.startsWith(base)).map((n) => path.join(tmpDir, n));
-      if (produced.length === 0) {
+      const produced = fs.readdirSync(tmpDir).filter((n) => n.startsWith(base + ".")).map((n) => path.join(tmpDir, n));
+      if (produced.length !== 1) {
         const tail = stdout.split(/\r?\n/).filter((l) => /ERROR|WARNING/.test(l)).slice(-5).join(" | ");
         throw new Error(`aerender produced no output for frames ${run.s}-${run.e}${tail ? ": " + tail : ""}`);
       }
@@ -750,10 +753,11 @@ export async function renderFramesWithAerender({
       await execFileAsync(
         ffmpegPath,
         ["-y", "-v", "error", "-i", src, "-vf", `select='${offsets.map((o) => `eq(n,${o})`).join("+")}'`, "-fps_mode", "passthrough", pattern],
-        { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }
+        { timeout: timeoutMs, signal, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }
       );
       const validated = new Set();
       for (const pick of run.picks) {
+        signal?.throwIfAborted();
         const picked = path.join(tmpDir, `${base}_pick_${String(offsets.indexOf(pick.offset) + 1).padStart(4, "0")}.png`);
         if (!fs.existsSync(picked)) throw new Error(`ffmpeg failed to extract frame ${frames[pick.idx]} from aerender output`);
         if (!validated.has(picked)) {

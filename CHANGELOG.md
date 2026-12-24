@@ -4,6 +4,13 @@
 
 The main branch still reports `0.3.2`. The changes below apply to source checkouts updated after the `v0.3.2` tag.
 
+### Long jobs and verified renders · 2026-12-25
+
+- Added `ae_task` for session-local progress, targeted cancellation and retrieval of late results. Batches can stop between steps. Long jobs support `background` and `requestKey`.
+- Added `ae_render_queue(start)` for a single checked item and `ae_render_queue(aerender)` for a saved, uniquely named comp. Failed template setup removes the new item. Check the installed templates and use a fresh output file.
+- Video renders and MP4 previews require FFmpeg and ffprobe for verification. They check decoded frames, duration and dimensions and protect existing files. A late AE response never starts the next render.
+- Reopen the updated panel and restart the MCP client for task support. Updated the Windows runtime check for 27 tools.
+
 ### Editable motion and timeline handoff · 2026-12-25
 
 - `ae_layer(create)` applies explicit labels, including 0. Default guidance favors native keys, continuous motion through passing keys, layer markers and visible holds.

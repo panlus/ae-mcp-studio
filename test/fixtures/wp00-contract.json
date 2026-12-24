@@ -65,7 +65,7 @@
       "required": [
         "steps"
       ],
-      "schemaSha256": "359afce2512a6ebccd6cfc155e71e61b1c743315561f44db527204e893c734b3"
+      "schemaSha256": "22a74b73dcfc0bd6dc7f8274d6cfb73e1b5feb3f8356c628b711264c4f1b47af"
     },
     {
       "name": "ae_comp",
@@ -121,7 +121,7 @@
       "required": [
         "code"
       ],
-      "schemaSha256": "3a75b2748d889d2c8c95f31d24508589b0cded081fcf24971d910820eb0ce1b9"
+      "schemaSha256": "19a1e00e11b66f3405e4c99904780a1ecb5a6e1d0ce62ca68e558f66ae912eec"
     },
     {
       "name": "ae_expression",
@@ -314,6 +314,8 @@
         "list",
         "add",
         "item_set",
+        "start",
+        "aerender",
         "remove",
         "control",
         "templates",
@@ -323,7 +325,7 @@
       "required": [
         "action"
       ],
-      "schemaSha256": "65fc1942eaec952abaa698c47f11e72f820693b9e280a9f8a6a9a36c7de5bc57"
+      "schemaSha256": "b481041c75152146525c44c62eeb52ca3923ae24f11acb2970be1e25e6be9874"
     },
     {
       "name": "ae_render_visual",
@@ -341,7 +343,7 @@
       "required": [
         "action"
       ],
-      "schemaSha256": "90a609dff986e218c5d9d1628b0b07a45aa2b1daeaba81900a4392659afb856d"
+      "schemaSha256": "ead2f62a2490a360d066e0630333940ea4c54858a527690e7501e531f6be5752"
     },
     {
       "name": "ae_shape",
@@ -368,6 +370,19 @@
       "schemaSha256": "55b93ce8001501f7ded423899279d6eaf81956b885f742b498da3142467fe36b"
     },
     {
+      "name": "ae_task",
+      "actions": [
+        "list",
+        "status",
+        "result",
+        "cancel"
+      ],
+      "required": [
+        "action"
+      ],
+      "schemaSha256": "b007cbaaddda6854d9a639fa75a57df236e8d571da55ac912b14080cd0cdf30c"
+    },
+    {
       "name": "ae_text",
       "actions": [
         "get",
@@ -385,6 +400,10 @@
     }
   ],
   "hostOps": [
+    {
+      "op": "aerender_preflight",
+      "readOnly": true
+    },
     {
       "op": "app_cache",
       "readOnly": false
@@ -790,7 +809,15 @@
       "readOnly": true
     },
     {
+      "op": "rq_preflight",
+      "readOnly": true
+    },
+    {
       "op": "rq_remove",
+      "readOnly": false
+    },
+    {
+      "op": "rq_start",
       "readOnly": false
     },
     {

@@ -16,6 +16,33 @@
 
 AEMCP_STUDIO.renderBypass = AEMCP_STUDIO.renderBypass || [];
 
+// Resolve the current project's comp once. aerender's -comp switch
+// takes a name, so an ID alone cannot disambiguate duplicate names on disk.
+AEMCP_STUDIO.registerOp("aerender_preflight", function (args) {
+    var project = app.project;
+    var comp = AEMCP_STUDIO.findComp(args.comp);
+    var i, item, layer, startup = null, solo = [];
+    if (!project.file || !project.file.exists) throw new Error("AERENDER_NEEDS_SAVED_PROJECT: Save the project to disk first.");
+    if (project.dirty !== false) throw new Error("AERENDER_NEEDS_SAVE: Save current edits before using aerender.");
+    for (i = 1; i <= project.numItems; i++) {
+        item = project.item(i);
+        if (item instanceof CompItem && item.id !== comp.id && item.name === comp.name) {
+            throw new Error("AERENDER_AMBIGUOUS_COMP: Give the source composition a unique name and save.");
+        }
+    }
+    for (i = 1; i <= comp.numLayers; i++) {
+        layer = comp.layer(i);
+        if (layer.solo) solo.push({ id: layer.id, index: i, name: layer.name });
+    }
+    try { startup = Folder.startup.fsName; } catch (ignoreStartup) {}
+    return {
+        projectPath: project.file.fsName, fileLength: project.file.length, aeVersion: app.version, startup: startup,
+        id: comp.id, name: comp.name, width: comp.width, height: comp.height, duration: comp.duration,
+        frameRate: comp.frameRate, frameDuration: comp.frameDuration, displayStartFrame: comp.displayStartFrame,
+        displayStartTime: comp.displayStartTime, time: comp.time, solo: solo
+    };
+}, true);
+
 AEMCP_STUDIO.scanThirdPartyEffects = function (comp, maxHits) {
     var hits = [];
     var visited = {};

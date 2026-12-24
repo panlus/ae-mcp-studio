@@ -34,7 +34,7 @@ export function wrapHandler(fn) {
       const result = okResult(data);
       // A completed operation may still report failed writes. Keep the original
       // result fields accessible at the top level for clients inspecting steps.
-      if (data?.ok === false && (data.code === "BATCH_FAILED" || data.code === "EFFECT_SET_FAILED" || data.code === "SCENE_WRITE_FAILED")) {
+      if (data?.ok === false && (data.code === "TASK_CANCELLED" || data.code === "BATCH_FAILED" || data.code === "EFFECT_SET_FAILED" || data.code === "SCENE_WRITE_FAILED")) {
         result.isError = true;
       }
       return result;

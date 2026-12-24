@@ -113,18 +113,45 @@ cd ae-mcp-studio
 
 ---
 
-## 2. 工具一览（26 个）
+## 2. 工具一览（27 个）
 
 | 类别 | 工具 | 常用操作 |
 |---|---|---|
-| 连接与安全 | `ae_status` `ae_dialog` `ae_project` | 状态检查、弹窗检测、保存、快照、回滚、热重载 JSX |
+| 连接与安全 | `ae_status` `ae_dialog` `ae_task` `ae_project` | 状态检查、弹窗检测、任务查询和取消、保存、快照、回滚、热重载 JSX |
 | 合成与时间 | `ae_comp` `ae_marker` `ae_guide` `ae_render_queue` | 新建/修改合成、体检、标记、参考线、渲染队列、LED 拼屏切片 |
 | 图层与动画 | `ae_layer` `ae_property` `ae_keyframe` `ae_expression` `ae_text` `ae_shape` `ae_mask` `ae_3d` | 建层、属性读写、贝塞尔缓动、表达式（含验错）、文字动画器、形状、蒙版、三维/摄像机 |
 | 插件与素材 | `ae_effect` `ae_preset` `ae_assets` `ae_footage` `ae_item` `ae_library` | 加特效与调参、探测下拉选项、预设、素材包检索导入、素材替换、项目分箱、片段库 |
 | 视觉与音频 | `ae_render_visual` `ae_audio` | 单帧、联系表、局部放大、像素采样、洋葱皮、和参考图对比、预览视频。节拍分析、音频包络、字幕导入 |
 | 兜底 | `ae_eval_jsx` `ae_batch` `ae_app` | 执行任意 ES3 脚本、批量合成一步撤销、清缓存、菜单命令 |
 
-`ae_render_queue` 可以管理队列和控制正在进行的渲染。`render: true` 只勾选队列项。请在 AE 的渲染队列里点击「渲染」启动任务，或单独使用 `aerender`。
+### 任务与渲染
+
+用 `ae_status` 确认工程。更新源码后重开面板并重启 AI 客户端。视频核验需要 FFmpeg 和 ffprobe。用 `ae_render_queue` 的 `templates` 查本机模板名，明确输出容器和是否需要 Alpha。模板列表取自已有队列项。队列为空时，可先用 `add` 将目标合成入队，查完模板再用 `item_set` 设置模板和文件路径。示例中的合成 ID、队列序号和路径请换成本机读数。
+
+**前台队列**　`add` 添加队列项，`render: true` 只勾选。用 `list` 确认只有目标项勾选，再用 `start`。启动前会再次检查合成、路径、区间、Solo 和其他勾选项，保留原有队列选择。若需直接停止已经开始的 AE 前台渲染，在 AE 的渲染队列里操作。
+
+```json
+{"action":"start","index":1,"comp":"@id:42","outputPath":"D:/Outputs/scene-01.mov","background":true,"requestKey":"scene-01-v1"}
+```
+
+**后台渲染**　`aerender` 从磁盘读取工程，请先保存最新修改，确保合成名称唯一。例中仅渲染从第 2 秒开始的 3 秒内容。工具会检查 AE 与渲染程序的主次版本、磁盘工程是否改变和输出文件。若视频已生成但验证或发布失败，检查错误里的 `details.recoveryPath`。
+
+```json
+{"action":"aerender","comp":"@id:42","outputPath":"D:/Outputs/scene-02.mov","rsTemplate":"最佳设置","omTemplate":"具有 Alpha 的高品质","timeSpanStart":2,"timeSpanDuration":3,"background":true,"requestKey":"scene-02-v1"}
+```
+
+两条路径都使用新的单视频文件，核对帧率、尺寸、时长、实际解码帧数和末帧。序列帧、多输出模块及需要缩放或改帧率的自定义模板可在 AE 界面中渲染。`ae_render_visual(preview_video)` 生成检查用 MP4，请指定新文件或省略路径。预览的 `endTime` 不含该时刻。
+
+**查询和取消**　`background` 决定是否立即返回任务号。前台队列也可立即取得任务号。渲染、视觉检查、`ae_batch`、`ae_eval_jsx` 支持该参数。可选的 `requestKey` 用于识别重复请求，在同一会话、同一工程且原记录仍保留时，重复提交相同参数只返回原任务状态。
+
+| `ae_task` 的 action | 用法 |
+|---|---|
+| `list` | 查看当前会话的活动任务和近期记录。 |
+| `status` | 传入 `taskId` 查看进度。已观测到文件增长时可见字节数。 |
+| `cancel` | 按 `taskId` 撤回排队请求、停止后续步骤或结束本次独立渲染进程。已进入 AE 的操作等待安全停止点，已完成的步骤保留。 |
+| `result` | 按 `taskId` 取回已完成的结果或失败原因，包括核验数据。批处理进度使用从 0 开始的步骤序号。 |
+
+超时先看 `details.taskId` 或 `list`。`awaiting_callback` 表示仍在等原回调，`unknown` 表示需回查工程和文件。已请求取消的前台任务仍可能正常完成，以最终状态为准。任务历史保存在会话内存，最多保留最近完成的 48 项，结果较大时数量会减少。关闭会话后无法取回记录。
 
 ---
 

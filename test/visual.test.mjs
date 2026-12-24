@@ -10,6 +10,8 @@ import crypto from "node:crypto";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { wrapHandler } from "../server/tools/util.mjs";
+import { frameBoundary, prepareAerender } from "../server/services/render-background.mjs";
+import { publishNewVideo, requireNewVideo } from "../server/services/render-output.mjs";
 import { loadHost } from "./support/production-host.mjs";
 import {
   buildAlphaView,
@@ -122,7 +124,7 @@ function visualFixture({ meta = {}, writeFrame, restore, exec, removeTemp, publi
   const context = { fs, os, path, sharp(input, options) {
       if (options?.failOn === "warning") validation.decodes++;
       return sharp(input, options);
-    }, Buffer, promisify, execFile: fakeExec,
+    }, Buffer, promisify, execFile: fakeExec, runAerender: fakeExec[promisify.custom], frameBoundary,
     Date: class extends Date { static now() { return now; } },
     setTimeout(fn, ms) { validation.waits++; now += ms; queueMicrotask(fn); } };
   function evaluate(file, names, globals) {
@@ -133,7 +135,11 @@ function visualFixture({ meta = {}, writeFrame, restore, exec, removeTemp, publi
   const service = evaluate("../server/services/visual.mjs", ["resolveFrameTime", "waitForFileStable", "renderFramesWithAerender", "buildPreviewVideo"], context);
   const { registerVisualTool } = evaluate("../server/tools/visual.mjs", ["registerVisualTool"], {
     fs: { ...fs, ...(removeTemp ? { rmSync: removeTemp } : {}), ...publishFs }, os, path, crypto, z, wrapHandler, ...service,
-    findAerender: async () => "fixture-aerender", findFfmpeg: async () => "fixture-ffmpeg",
+    frameBoundary, prepareAerender: (bridge, ref, previous) => prepareAerender(bridge, ref, previous,
+      async () => ({ aerenderPath: "fixture-aerender", aerenderVersion: "27.0" })),
+    publishNewVideo, requireNewVideo,
+    verifyRenderOutput: async () => ({ verified: true, width: 16, height: 16 }),
+    findFfmpeg: async () => "fixture-ffmpeg",
     getClipboardImagePath: () => { throw new Error("Clipboard not permitted"); }
   });
   let handler;
@@ -141,7 +147,13 @@ function visualFixture({ meta = {}, writeFrame, restore, exec, removeTemp, publi
     async callOp(op, args) {
       calls.push({ op, args });
       if (op === "comp_time_get") return comp;
-      if (op === "project_info") return { file: saved ? "fixture.aep" : null, dirty };
+      if (op === "aerender_preflight") {
+        assert.equal(args.comp, "@id:11");
+        if (!saved || dirty) throw new Error(!saved ? "AERENDER_NEEDS_SAVED_PROJECT" : "AERENDER_NEEDS_SAVE");
+        const projectPath = path.join(os.tmpdir(), "fixture.aep");
+        fs.writeFileSync(projectPath, "mock project");
+        return { ...comp, projectPath, aeVersion: "27.0", width: 16, height: 16 };
+      }
       if (op === "render_risk_scan") return { effects: hazard ? [{ enabled: true, layerEnabled: true, hazard: true, matchName: "Universe_Fixture" }] : [] };
       if (op === "render_frame") return await writeFrame?.(args) || { time: args.time, savedSyncResult: true };
       if (op === "render_bypass_restore") return await restore?.(args) || { restored: 1, failed: [], pendingBypassRestore: 0 };
@@ -218,6 +230,9 @@ test("host render policies remain configurable and successful bypass stays off u
   const res = f.run("render_frame", { ...args, thirdPartyPolicy: "bypass" });
   assert.equal(res.ok, true, res.error?.message);
   assert.deepEqual(f.effects.map(e => e.enabled), [false, true, false]);
+  for (const op of ["project_save", "layer_set", "footage_replace", "rq_start", "aerender_preflight"]) {
+    assert.match(f.run(op, {}).error.message, /BYPASS_PENDING/);
+  }
   assert.equal(f.run("render_bypass_restore", { requestId: "normal" }).data.restored, 1);
   f.studio.guiHazardPatterns = [];
   assert.equal(f.run("render_frame", { ...args, thirdPartyPolicy: "auto" }).ok, true);
@@ -355,6 +370,31 @@ test("frames preview preserves 40-frame/10-second duration, short and fractional
     assert.equal(f.commands.length, 0);
     assert.equal(f.calls.some(c => c.op === "render_frame"), false);
   }
+});
+
+test("preview videos never overwrite an existing or concurrently created file and auto names are fresh", async () => {
+  const outPath = path.join(os.tmpdir(), "existing.mp4");
+  const png = await sharp({ create: { width: 2, height: 2, channels: 4, background: "red" } }).png().toBuffer();
+  let clash = true;
+  const f = visualFixture({ meta: { duration: 1 / 24 }, writeFrame(args) { fs.writeFileSync(args.path, png); },
+    exec(command, args) {
+      fs.writeFileSync(args.at(-1), "preview");
+      if (clash) fs.writeFileSync(outPath, "concurrent file");
+    }
+  });
+  fs.writeFileSync(outPath, "first");
+  const args = { action: "preview_video", outPath };
+  assert.equal((await f.run(args)).code, "OUTPUT_EXISTS");
+  assert.equal(f.commands.length, 0);
+  assert.equal(fs.readFileSync(outPath, "utf8"), "first");
+  fs.unlinkSync(outPath);
+  assert.equal((await f.run(args)).code, "OUTPUT_EXISTS");
+  assert.equal(fs.readFileSync(outPath, "utf8"), "concurrent file");
+  clash = false;
+  const first = await f.run({ action: "preview_video" });
+  const second = await f.run({ action: "preview_video" });
+  assert.notEqual(first.outPath, second.outPath);
+  for (const video of [first, second]) assert.equal(fs.readFileSync(video.outPath, "utf8"), "preview");
 });
 
 test("explicit and automatic aerender reject dirty/unsaved projects; clean renders use display frames and decoded offsets", async () => {

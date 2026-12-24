@@ -32,11 +32,16 @@ Tests on Windows 11 with AE 2027 (`27.0x78`) covered property lookup, keyframes,
 | **Project safeguards** | OS-level modal-dialog detection, non-hijacking `.aep` snapshots, single-undo batches, token-protected loopback bridge, coexists with other AE extensions. |
 | **Third-party plugins** | Scans compositions and nested precomps for active effects on the hazard list before routing previews to `aerender`. |
 | **Agent craft knowledge** | `skills/ae-mcp-studio/`: a progressive-disclosure skill (hybrid 3D precomps, ES3 / AE 2027 gotchas, field notes) with a *propose-on-correction* loop so studio know-how accumulates. |
-| **Tool organization** | 26 tools grouped by task and object. Most tools use `action` to select an operation. |
+| **Renders and jobs** | Start a checked queue item or render a saved comp through `aerender`. Track, cancel and retrieve jobs with `ae_task`. Video verification checks dimensions, timing and decoding through the last frame. |
+| **Tool organization** | 27 tools grouped by task and object. Most tools use `action` to select an operation. |
 
-## Tools (26)
+## Tools (27)
 
-`ae_status` `ae_dialog` `ae_eval_jsx` `ae_project` `ae_comp` `ae_effect` `ae_render_visual` · `ae_layer` `ae_property` `ae_keyframe` `ae_expression` `ae_shape` `ae_text` `ae_mask` `ae_3d` `ae_footage` `ae_item` `ae_marker` `ae_guide` `ae_render_queue` `ae_app` `ae_batch` · `ae_audio` `ae_assets` `ae_preset` `ae_library`
+`ae_status` `ae_dialog` `ae_task` `ae_eval_jsx` `ae_project` `ae_comp` `ae_effect` `ae_render_visual` · `ae_layer` `ae_property` `ae_keyframe` `ae_expression` `ae_shape` `ae_text` `ae_mask` `ae_3d` `ae_footage` `ae_item` `ae_marker` `ae_guide` `ae_render_queue` `ae_app` `ae_batch` · `ae_audio` `ae_assets` `ae_preset` `ae_library`
+
+**Long jobs.** With `ae_render_queue`, `ae_render_visual`, `ae_eval_jsx` and `ae_batch`, set `background: true` to get a `taskId` immediately. Use `ae_task` with `list`, `status`, `cancel` or `result` in the same session. Reusing the same `requestKey` for the same retained request returns its status. Check late or unknown results before retrying. The session holds recent results in memory. Cancellation stops waiting work and later batch steps. A running AE queue render may finish before cancellation takes effect.
+
+**Video output.** Install FFmpeg and ffprobe and use a fresh path. In `ae_render_queue`, use `add` to queue the comp, inspect local `templates` with an item in the queue, configure the item with `item_set`, check `list`, and call `start` with the sole checked item's `index`, `comp` and exact absolute `outputPath`. To render independently, save changes and use `aerender` with a uniquely named comp and compatible local templates. Both paths support one video file per job. Use the AE interface for image sequences and multiple outputs.
 
 Highlights: Cubic-Bezier → AE speed/influence easing, all three text selectors + variable-font axes, `explode_groups` for shape layers, modern track mattes, Classic / Advanced 3D / Cinema 4D renderers with `hybrid_precomp` + world-space `link_camera`, stage-LED `slice_screens`, `probe_enum` for undocumented plugin dropdowns.
 

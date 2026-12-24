@@ -788,47 +788,149 @@ AEMCP_STUDIO.registerOp("guide_remove", function (args) {
 
 /* ---------------- Render Queue & MOGRT ---------------- */
 
-AEMCP_STUDIO.registerOp("rq_list", function () {
-    var rq = app.project.renderQueue;
-    var items = [];
-    var i, it, om, outPath;
-    for (i = 1; i <= rq.numItems; i++) {
-        it = rq.item(i);
-        om = it.numOutputModules > 0 ? it.outputModule(1) : null;
-        outPath = (om && om.file) ? om.file.fsName : null;
-        items.push({
-            index: i,
-            compName: it.comp ? it.comp.name : null,
-            render: !!it.render,
-            status: String(it.status),
-            outputPath: outPath
-        });
+AEMCP_STUDIO.queueItemInfo = function (item, index) {
+    var om = item.numOutputModules ? item.outputModule(1) : null;
+    var names = ["QUEUED", "UNQUEUED", "NEEDS_OUTPUT", "RENDERING", "WILL_CONTINUE", "USER_STOPPED", "ERR_STOPPED", "DONE"];
+    var raw = item.status, label = String(raw), i;
+    for (i = 0; i < names.length; i++) {
+        if (raw == RQItemStatus[names[i]]) { label = names[i]; break; }
     }
+    return {
+        index: index, compId: item.comp ? item.comp.id : null, compName: item.comp ? item.comp.name : null, render: !!item.render,
+        status: String(raw), statusName: label, timeSpanStart: item.timeSpanStart,
+        timeSpanDuration: item.timeSpanDuration, numOutputModules: item.numOutputModules,
+        outputPath: (om && om.file) ? om.file.fsName : null
+    };
+};
+
+AEMCP_STUDIO.registerOp("rq_list", function () {
+    var rq = app.project.renderQueue, items = [], i;
+    for (i = 1; i <= rq.numItems; i++) items.push(AEMCP_STUDIO.queueItemInfo(rq.item(i), i));
     return { rendering: !!rq.rendering, count: items.length, items: items };
 }, true);
 
+AEMCP_STUDIO.configureQueueItem = function (item, args, index) {
+    var omName = args.omTemplate || args.template;
+    var start = args.timeSpanStart, duration = args.timeSpanDuration, file;
+    function requireTemplate(names, name) {
+        var i;
+        for (i = 0; i < names.length; i++) if (names[i] === name) return;
+        throw new Error("Unknown render template '" + name + "'. Check templates in the current AE language.");
+    }
+    if (args.omTemplate && args.template && args.omTemplate !== args.template) throw new Error("Conflicting output templates");
+    if (!item.numOutputModules && (omName || args.outputPath)) throw new Error("Queue item has no output module");
+    // Match the exact local names before modifying either template.
+    if (args.rsTemplate) requireTemplate(item.templates, args.rsTemplate);
+    if (omName) requireTemplate(item.outputModule(1).templates, omName);
+    if (args.rsTemplate) item.applyTemplate(args.rsTemplate);
+    if (omName) item.outputModule(1).applyTemplate(omName);
+    // Applying a template invalidates previous OutputModule references.
+    if (args.outputPath) {
+        file = AEMCP_STUDIO.ensureParentFolder(args.outputPath);
+        if (!file.parent.exists) throw new Error("Cannot create render output folder: " + file.parent.fsName);
+        item.outputModule(1).file = file;
+    }
+    if (start !== undefined || duration !== undefined) {
+        if (start === undefined) start = item.timeSpanStart;
+        if (duration === undefined) duration = Math.min(item.timeSpanDuration, item.comp.duration - start);
+        if (!(start >= 0 && duration > 0 && start + duration <= item.comp.duration + 0.0001)) {
+            throw new Error("Render time span must be within the composition");
+        }
+        // Shorten first when moving a full-length interval later.
+        if (duration < item.timeSpanDuration) item.timeSpanDuration = duration;
+        item.timeSpanStart = start;
+        item.timeSpanDuration = duration;
+        if (Math.abs(item.timeSpanStart - start) > 0.0001 || Math.abs(item.timeSpanDuration - duration) > 0.0001) {
+            throw new Error("AE adjusted the requested render time span. Use frame-aligned times.");
+        }
+    }
+    if (args.render !== undefined) item.render = !!args.render;
+    return AEMCP_STUDIO.queueItemInfo(item, index);
+};
+
 AEMCP_STUDIO.registerOp("rq_add", function (args) {
-    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
-    var item = app.project.renderQueue.items.add(comp);
-    if (args.template && item.numOutputModules > 0) {
-        item.outputModule(1).applyTemplate(String(args.template));
-    }
-    if (args.outputPath && item.numOutputModules > 0) {
-        var f = AEMCP_STUDIO.ensureParentFolder(args.outputPath);
-        item.outputModule(1).file = f;
-    }
-    return { index: item.index, comp: comp.name };
+    var comp = AEMCP_STUDIO.findComp(args.comp), rq = app.project.renderQueue;
+    return AEMCP_STUDIO.withNewItem(function () { return rq.items.add(comp); }, function (item) {
+        var out = AEMCP_STUDIO.configureQueueItem(item, args, rq.numItems);
+        out.comp = comp.name;
+        return out;
+    }, function () { return rq.numItems; });
 }, false);
 
 AEMCP_STUDIO.registerOp("rq_item_set", function (args) {
-    var rq = app.project.renderQueue;
-    var item = rq.item(Number(args.index));
-    if (args.render !== undefined) item.render = !!args.render;
-    if (args.timeSpanStart !== undefined) item.timeSpanStart = Number(args.timeSpanStart);
-    if (args.timeSpanDuration !== undefined) item.timeSpanDuration = Number(args.timeSpanDuration);
-    if (args.template && item.numOutputModules > 0) item.outputModule(1).applyTemplate(String(args.template));
-    if (args.outputPath && item.numOutputModules > 0) item.outputModule(1).file = AEMCP_STUDIO.ensureParentFolder(args.outputPath);
-    return { index: item.index, render: !!item.render };
+    return AEMCP_STUDIO.configureQueueItem(app.project.renderQueue.item(args.index), args, args.index);
+}, false);
+
+// render() renders ALL checked items. Check again inside the same host callback
+// that starts it, after any edits or queue changes made during the round trip.
+AEMCP_STUDIO.queuePreflight = function (args) {
+    var rq = app.project.renderQueue, n = args.index, i, it, out, comp, other, file, layer;
+    if (rq.rendering) throw new Error("Render Queue is already active");
+    if (!(n >= 1 && n <= rq.numItems && n === Math.floor(n)) || !args.comp || !args.outputPath) {
+        throw new Error("Use list first. start requires index, comp and outputPath.");
+    }
+    it = rq.item(n);
+    out = AEMCP_STUDIO.queueItemInfo(it, n);
+    comp = AEMCP_STUDIO.findComp(args.comp);
+    if (comp.id !== out.compId) throw new Error("Queue composition changed. Inspect list before starting.");
+    if (AEMCP_STUDIO.parseRefId(args.comp) === null) {
+        for (i = 1; i <= app.project.numItems; i++) {
+            other = app.project.item(i);
+            if (other instanceof CompItem && other.id !== comp.id && other.name === comp.name) {
+                throw new Error("Ambiguous composition name. Pass @id:N from list.");
+            }
+        }
+    }
+    if (!out.render || out.statusName !== "QUEUED") throw new Error("Requested item is not queued: " + out.statusName);
+    for (i = 1; i <= rq.numItems; i++) {
+        if (i !== n && rq.item(i).render) throw new Error("Another render item is checked at index " + i + ". Review list first.");
+    }
+    if (out.numOutputModules !== 1 || !out.outputPath || it.skipFrames > 0 ||
+            !/\.(avi|mov|mp4|m4v|mxf|mpg|mpeg|wmv|webm|mkv)$/i.test(out.outputPath) || /\[#+\]/.test(out.outputPath)) {
+        throw new Error("start requires one video output with no skipped frames. Use the AE queue for sequences or multiple outputs.");
+    }
+    var effects = AEMCP_STUDIO.scanThirdPartyEffects(comp, 10000);
+    for (i = 0; i < effects.length; i++) {
+        if (effects[i].hazard && effects[i].enabled && effects[i].layerEnabled) {
+            throw new Error("GUI_HAZARD_RENDER_BLOCKED: save the project and render with aerender instead.");
+        }
+    }
+    file = new File(args.outputPath);
+    if (out.outputPath !== file.fsName) throw new Error("Queue output path changed. Inspect list before starting.");
+    if (file.exists || !file.parent.exists) throw new Error("Output already exists or parent folder is missing. Choose a fresh file.");
+    out.width = comp.width;
+    out.height = comp.height;
+    out.frameRate = comp.frameRate;
+    out.duration = it.timeSpanDuration;
+    out.engine = "queue";
+    out.projectPath = app.project.file ? app.project.file.fsName : null;
+    out.solo = [];
+    for (i = 1; i <= comp.numLayers; i++) {
+        layer = comp.layer(i);
+        if (layer.solo) out.solo.push({ id: layer.id, index: i, name: layer.name });
+    }
+    return out;
+};
+
+AEMCP_STUDIO.registerOp("rq_preflight", AEMCP_STUDIO.queuePreflight, true);
+
+AEMCP_STUDIO.registerOp("rq_start", function (args) {
+    var out = AEMCP_STUDIO.queuePreflight(args);
+    var expected = args.expected, rq = app.project.renderQueue, item = rq.item(out.index);
+    // ExtendScript's decimal serialization rounds fractional frame rates.
+    if (!expected || expected.compId !== out.compId || expected.outputPath !== out.outputPath ||
+            expected.width !== out.width || expected.height !== out.height ||
+            !(Math.abs(expected.frameRate - out.frameRate) < 0.000001) ||
+            !(Math.abs(expected.timeSpanStart - out.timeSpanStart) < 0.000001) ||
+            !(Math.abs(expected.duration - out.duration) < 0.000001) ||
+            JSON.stringify(expected.solo) !== JSON.stringify(out.solo)) {
+        throw new Error("Render target changed since preflight. Inspect list before starting.");
+    }
+    rq.render();
+    out.status = AEMCP_STUDIO.queueItemInfo(item, out.index).statusName;
+    out.statusName = out.status;
+    out.render = !!item.render;
+    return out;
 }, false);
 
 AEMCP_STUDIO.registerOp("rq_remove", function (args) {
@@ -989,15 +1091,17 @@ AEMCP_STUDIO.registerOp("batch_run", function (args, target) {
     var standalone = {
         project_open: "ae_project(revert)", project_snapshot_prep: "ae_project(snapshot)",
         project_save: "ae_project(save)", app_restart: "ae_app(restart)",
-        render_frame: "ae_render_visual", render_bypass_restore: "ae_render_visual"
+        render_frame: "ae_render_visual", render_bypass_restore: "ae_render_visual",
+        rq_start: "ae_render_queue(start)"
     };
     var results = [], unexecuted = [];
-    var failed = 0, partial = false, unknown = false;
+    var failed = 0, partial = false, unknown = false, cancelled = false;
     var i, st, fn, row, msg, details;
     for (i = 0; i < args.steps.length; i++) {
         st = args.steps[i];
         row = { index: i, op: st ? st.op : null };
-        if (unknown || (failed && onError !== "continue")) {
+        if (!cancelled && args.__cancelFile && (new File(args.__cancelFile)).exists) cancelled = true;
+        if (cancelled || unknown || (failed && onError !== "continue")) {
             unexecuted.push(row);
             continue;
         }
@@ -1020,7 +1124,7 @@ AEMCP_STUDIO.registerOp("batch_run", function (args, target) {
             if (msg) row.error = String(msg);
         } catch (eStep) {
             row.ok = false;
-            if (eStep.code === "PROJECT_CHANGED" || eStep.code === "PROJECT_UNCONFIRMED") {
+            if (eStep && (eStep.code === "PROJECT_CHANGED" || eStep.code === "PROJECT_UNCONFIRMED")) {
                 row.code = eStep.code;
                 onError = "stop";
             }
@@ -1054,6 +1158,15 @@ AEMCP_STUDIO.registerOp("batch_run", function (args, target) {
         summary.code = "BATCH_FAILED";
         summary.message = (unknown ? "Write outcome uncertain, batch stopped. " : "") + failed + " step(s) failed, " + unexecuted.length +
             " not executed. Inspect results before retrying. Completed writes are not rolled back.";
+    }
+    if (cancelled) {
+        summary.cancelled = true;
+        if (!failed) {
+            summary.ok = false;
+            summary.code = "TASK_CANCELLED";
+            summary.status = "cancelled";
+            summary.message = "Batch cancelled between steps. Completed writes are not rolled back.";
+        }
     }
     return summary;
 }, false);

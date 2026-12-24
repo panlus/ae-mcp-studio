@@ -10,7 +10,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-test("MCP stdio server completes handshake, exposes v0.3.2 instructions and all 26 tools", async () => {
+test("MCP stdio server completes handshake, exposes v0.3.2 instructions and all 27 tools", async () => {
   const args = [path.join(REPO_ROOT, "test", "support", "stdio-host.mjs")];
   permitNode(args);
   const transport = new StdioClientTransport({
@@ -56,6 +56,7 @@ test("MCP stdio server completes handshake, exposes v0.3.2 instructions and all 
       "ae_render_visual",
       "ae_shape",
       "ae_status",
+      "ae_task",
       "ae_text"
     ]);
     const result = await client.callTool({ name: "ae_comp", arguments: { action: "time_set", comp: "@id:11", time: 2.5 } });

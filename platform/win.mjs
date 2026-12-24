@@ -184,6 +184,7 @@ $dialogs = @([AeWinProbe]::Probe($pids, $mains))
 @{
   supported = $true
   running = $true
+  processCount = @($procs).Count
   dialogs = $dialogs
 } | ConvertTo-Json -Depth 4 -Compress
 `;
@@ -198,6 +199,7 @@ export async function detectAeDialogs() {
     return {
       supported: true,
       running: typeof parsed.running === "boolean" ? parsed.running : null,
+      processCount: parsed.processCount,
       dialogs
     };
   } catch (err) {
@@ -212,9 +214,20 @@ export async function detectAeDialogs() {
 
 export async function dismissWhitelistedDialog(handleHex, buttonText = "OK") {
   if (!handleHex) return { dismissed: false, reason: "Missing dialog handle" };
-  const safeHandle = String(handleHex).replace(/[^0-9a-fA-Fx]/g, "");
+  const safeHandle = String(handleHex);
+  if (!/^0x[\da-f]+$/i.test(safeHandle)) return { dismissed: false, reason: "Invalid dialog handle" };
   const safeBtn = String(buttonText || "OK").replace(/'/g, "''");
   const script = LOADER_PS + `
+$ae = @(Get-Process -Name 'AfterFX' -ErrorAction SilentlyContinue)
+if ($ae.Count -ne 1) {
+  Write-Output '{"dismissed":false,"reason":"Cannot isolate one After Effects instance"}'
+  exit 0
+}
+$match = @([AeWinProbe]::Probe([uint32[]]@($ae[0].Id), [int64[]]@($ae[0].MainWindowHandle.ToInt64())) | Where-Object { $_.handle -eq '${safeHandle}' })
+if ($match.Count -ne 1) {
+  Write-Output '{"dismissed":false,"reason":"Dialog no longer belongs to this instance"}'
+  exit 0
+}
 $hLong = [Convert]::ToInt64('${safeHandle}', 16)
 $res = [AeWinProbe]::ClickButton($hLong, '${safeBtn}')
 if ($res -like 'clicked:*') {

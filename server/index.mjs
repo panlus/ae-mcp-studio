@@ -7,6 +7,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { defaultBridge } from "./bridge-client.mjs";
+import { registerTaskTool, taskOptions } from "./tools/task.mjs";
 import { registerStatusTool } from "./tools/status.mjs";
 import { registerDialogTool } from "./tools/dialog.mjs";
 import { registerEvalJsxTool } from "./tools/eval_jsx.mjs";
@@ -44,6 +45,7 @@ export const STUDIO_INSTRUCTIONS = [
   "6. Safe snapshots & visual stop-on-pass: use ae_project(action='snapshot') before risky edits; verify visual layout with ae_render_visual, and stop re-rendering once verified. Red Giant Universe hung AE in the GUI (add or render): ae_effect refuses it and ae_render_visual renders Universe comps with aerender (save first); apply Universe headless via AfterFX.com -noui -r (hazard list configurable in <userData>/ae-mcp-studio/config.json).",
   "7. Read separated Position with ae_keyframe(get) per axis. Before editing an effect, use ae_effect(list) to check the instance, exact parameter matchName, type, bounds and state. On partial failure, check written/results and read back before retrying failed keys.",
   "8. Name layers by role, group label colors by purpose and add short layer markers at major action boundaries. Set in/out points for actual visibility and dependencies, including holds, trails and precomp handles. Check expression links and errors, including disabled ones.",
+  "For long renders/previews or batches, set background:true and a unique requestKey. Poll ae_task(status/result) in this session, cancel by taskId. Never resubmit an unknown or late job. ae_render_queue(add) only queues; start requires the intended index, comp and outputPath. aerender uses the saved project on disk.",
   "9. Prefer domain tools. ae_eval_jsx runs strictly ES3 (var/function only; no let/const/arrow functions/Object.keys/chained ternaries). See skills/ae-mcp-studio/SKILL.md for full compositing craft & AE gotchas."
 ].join("\n");
 
@@ -59,13 +61,21 @@ export function createStudioMcpServer(transportBridge = defaultBridge) {
     }
   );
 
-  const server = bridge.runTool ? {
+  const server = {
     server: mcp.server,
     registerTool(name, config, handler) {
-      return mcp.registerTool(name, config, (args, extra) =>
-        bridge.runTool(name, args, () => handler(args, extra), mcp.server.getClientVersion()));
+      const supportsTasks = ["ae_batch", "ae_render_queue", "ae_render_visual", "ae_eval_jsx"].includes(name);
+      if (supportsTasks) config = { ...config, inputSchema: { ...config.inputSchema, ...taskOptions } };
+      return mcp.registerTool(name, config, (args, extra) => {
+        const { background, requestKey, ...input } = args;
+        const run = () => handler(input, extra);
+        return bridge.runTool ? bridge.runTool(name, args, run, mcp.server.getClientVersion(), extra.signal) : run();
+      });
     }
-  } : mcp;
+  };
+  registerTaskTool(mcp, bridge);
+  const close = mcp.server.onclose;
+  mcp.server.onclose = () => { bridge.closeTasks?.(); close?.call(mcp.server); };
   registerStatusTool(server, bridge);
   registerDialogTool(server, bridge);
   registerEvalJsxTool(server, bridge);

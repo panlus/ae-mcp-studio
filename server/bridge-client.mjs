@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import { createTaskStore } from "./tools/task.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -53,7 +56,9 @@ export function createBridgeClient(options = {}) {
   let binding = null;
   let revision = 0;
 
-  function runTool(name, args, run, peer) {
+  const tasks = createTaskStore();
+
+  function runTool(name, args, run, peer, signal) {
     const previous = binding;
     const confirm = name === "ae_status" || (name === "ae_project" && args.action === "info");
     if (confirm) {
@@ -61,7 +66,8 @@ export function createBridgeClient(options = {}) {
       revision++;
     }
     const client = [peer?.name, peer?.version].filter(Boolean).join(" ").slice(0, 128);
-    return calls.run({ binding: previous, revision, confirm, client }, run);
+    const call = { binding: previous, revision, confirm, client };
+    return calls.run(call, () => confirm || name === "ae_dialog" ? run() : tasks.run(call, name, args, run, signal));
   }
 
   function readBridgeInfo() {
@@ -92,6 +98,8 @@ export function createBridgeClient(options = {}) {
     const controller = new AbortController();
     let blockedError = null;
     let dismissedOnce = false;
+    let settled = false;
+    let probing = false;
     let pollTimer = null;
     let initialTimer = null;
 
@@ -101,19 +109,23 @@ export function createBridgeClient(options = {}) {
 
     const runWatchdogCheck = async () => {
       try {
+        if (settled || controller.signal.aborted || probing) return;
+        probing = true;
         const probe = await detectFn();
+        probing = false;
+        if (settled || controller.signal.aborted || calls.getStore()?.task?.cancelRequested) return;
         const dialogs = probe?.dialogs || [];
         if (dialogs.length === 0) return;
 
         const policy = info.dialogPolicy || "notify";
-        if (policy === "whitelist" && !dismissedOnce && isWhitelistedDialog(dialogs[0], whitelistPatterns)) {
+        if (policy === "whitelist" && probe.processCount === 1 && dialogs.length === 1 && !dismissedOnce && isWhitelistedDialog(dialogs[0], whitelistPatterns)) {
           dismissedOnce = true;
-          await dismissFn(dialogs[0].handle, "OK");
-          return;
+          if ((await dismissFn(dialogs[0].handle, "OK"))?.dismissed) return;
         }
         blockedError = new DialogBlockedError(dialogs, opLabel);
         controller.abort();
       } catch (_) {
+        probing = false;
         // Watchdog failure must never mask actual transport errors
       }
     };
@@ -161,9 +173,100 @@ export function createBridgeClient(options = {}) {
         { url }
       );
     } finally {
+      settled = true;
       clearTimeout(reqTimeout);
       if (initialTimer) clearTimeout(initialTimer);
       if (pollTimer) clearInterval(pollTimer);
+    }
+  }
+
+  async function dispatch(info, route, op, body, opts, task) {
+    const timeoutMs = opts.timeoutMs || 30000;
+    const send = ticket => requestJson(route, {
+      method: "POST", info, opLabel: op, useWatchdog: opts.useWatchdog !== false, timeoutMs,
+      body: { ...body, ticket, undoName: opts.undoName, suppressDialogs: opts.suppressDialogs, timeoutMs }
+    });
+    if (!task) return send();
+    const restore = op === "render_bypass_restore";
+    const { signal } = task.controller;
+    const { progress } = task;
+    if (!restore && (signal.aborted || task.waitExpired)) {
+      progress.unexecuted.push(op);
+      throw signal.reason || new BridgeError("Stopped after a late callback. Inspect results before continuing.", "TIMEOUT");
+    }
+    if (info.taskProtocol !== 1 && (task.requestKey || task.background || op === "rq_start" || op === "aerender_preflight")) {
+      throw new BridgeError("Reopen the updated AE MCP Studio panel before starting a tracked job.", "TASK_PROTOCOL_UNAVAILABLE");
+    }
+    const ticket = info.taskProtocol === 1 ? randomUUID() : undefined;
+    const query = flags => requestJson("/task", {
+      method: "POST", body: { ticket, ...flags }, timeoutMs: 3000, info
+    });
+    const receiptFor = async () => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt) await delay(100 * attempt);
+        try {
+          // A reconnect or an explicit missing receipt is final.
+          if (readBridgeInfo().token !== info.token) return null;
+          return await query({ result: true });
+        } catch (err) {
+          if (!["BRIDGE_UNREACHABLE", "TIMEOUT"].includes(err.code)) return null;
+        }
+      }
+      return null;
+    };
+    const stop = async () => {
+      // A cancel can overtake the initial POST. Never re-submit the operation.
+      for (let i = 0; i < 4 && task.inspectHost === query; i++) {
+        const state = await query({ cancel: true }).catch(() => null);
+        if (state && state.state !== "missing") return;
+        await delay(50);
+      }
+    };
+    if (ticket && !restore) {
+      task.inspectHost = query;
+      signal.addEventListener("abort", stop, { once: true });
+    }
+    progress.op = op;
+    progress.pending.push(op);
+    let response;
+    try {
+      try {
+        response = await send(ticket);
+      } catch (err) {
+        if (!ticket) throw err;
+        // The original connection may have gone away during AE execution.
+        // Poll only its receipt, never the operation. A new panel cannot
+        // receive the old request or supply its result.
+        let receipt = await receiptFor();
+        if (!receipt || receipt.state === "missing") throw err;
+        if (receipt.state !== "cancelled") task.expire(err);
+        if (receipt.state === "running" || receipt.state === "queued") {
+          if (receipt.state === "queued") await stop();
+          const limit = Date.now() + 2 * 60 * 60 * 1000;
+          do {
+            await delay(options.receiptIntervalMs || 750);
+            receipt = await receiptFor();
+          } while (Date.now() < limit && (receipt?.state === "running" || receipt?.state === "queued"));
+        }
+        if (receipt?.state === "cancelled") {
+          progress.pending.pop();
+          progress.unexecuted.push(op);
+          throw new BridgeError("Request withdrawn before dispatch.", "TASK_CANCELLED");
+        }
+        if (receipt?.state !== "finished" || !receipt.result) throw err;
+        response = receipt.result;
+      }
+      progress.pending.pop();
+      if (response?.error?.code === "TASK_CANCELLED") progress.unexecuted.push(op);
+      else if (response?.ok === false) (progress.failed ??= []).push(op);
+      else progress.completed.push(op);
+      return response;
+    } finally {
+      delete task.inspectHost;
+      if (task.state === "queued") task.state = "running";
+      delete progress.host;
+      signal.removeEventListener("abort", stop);
+      if (task.waitExpired && !signal.aborted) task.controller.abort(task.waitExpired);
     }
   }
 
@@ -186,14 +289,11 @@ export function createBridgeClient(options = {}) {
       if (!confirm && current && current.token !== info.token) {
         throw new BridgeError("Panel reconnected. Read ae_status and verify the project before starting a new operation. Do not replay the old request.", "PROJECT_UNCONFIRMED");
       }
-      res = await requestJson(route, {
-        method: "POST", info, opLabel: op, useWatchdog: opts.useWatchdog !== false,
-        timeoutMs: opts.timeoutMs || 30000,
-        body: { ...body, client: call?.client, expectedProject: confirm ? null : current?.target || null,
-          undoName: opts.undoName, suppressDialogs: opts.suppressDialogs, timeoutMs: opts.timeoutMs || 30000 }
-      });
+      res = await dispatch(info, route, op, {
+        ...body, client: call?.client, expectedProject: confirm ? null : current?.target || null
+      }, opts, call?.task);
     } catch (err) {
-      invalidate();
+      if (err.code !== "TASK_CANCELLED") invalidate();
       throw err;
     }
     if (res?.ok === false) {
@@ -202,7 +302,7 @@ export function createBridgeClient(options = {}) {
       const srcStr = e.sourceLine ? `\nSource: ${e.sourceLine}` : "";
       const guard = e.code === "PROJECT_CHANGED" || e.code === "PROJECT_UNCONFIRMED";
       if (guard || confirm) invalidate();
-      throw new BridgeError(`${e.message || "ExtendScript error"}${lineStr}${srcStr}`, guard ? e.code : "EXTENDSCRIPT_ERROR", e);
+      throw new BridgeError(`${e.message || "ExtendScript error"}${lineStr}${srcStr}`, guard || e.code === "TASK_CANCELLED" ? e.code : "EXTENDSCRIPT_ERROR", e);
     }
     if (confirm) {
       if (started !== revision) {
@@ -220,6 +320,8 @@ export function createBridgeClient(options = {}) {
       }
       binding = { target, token: info.token };
     }
+    if (op === "batch_run" && res?.data?.results?.some(row =>
+      row?.code === "PROJECT_CHANGED" || row?.code === "PROJECT_UNCONFIRMED")) invalidate();
     if (op === "project_open" || (op === "project_save" && body.args.saveAsPath)) invalidate();
     return res?.data;
   }
@@ -228,6 +330,13 @@ export function createBridgeClient(options = {}) {
     bridgeFile,
     createSession: () => createBridgeClient(options),
     runTool,
+    inspectTask: tasks.inspect,
+    closeTasks: tasks.close,
+    taskSignal: () => calls.getStore()?.task?.controller?.signal,
+    reportProgress(update) {
+      const task = calls.getStore()?.task;
+      if (task && !task.finishedAt) Object.assign(task.progress, update);
+    },
     readBridgeInfo,
     async getHealth() {
       return requestJson("/health", { method: "GET", auth: false, timeoutMs: 5000 });
