@@ -114,34 +114,45 @@
     return { code: cleanCode, params: params };
   }
 
-  function runHostOp(op, args, timeoutMs) {
+  function hostResult(env) {
+    if (env && env.ok === false) {
+      var error = env.error || {};
+      if (error.code === "PROJECT_CHANGED" || error.code === "PROJECT_UNCONFIRMED") {
+        throw new Error(t("changed_project"));
+      }
+      throw new Error(error.message || "ExtendScript error");
+    }
+    return env ? env.data : null;
+  }
+
+  function runHostOp(op, args, timeoutMs, scanTarget) {
     return panel.enqueueOp("op", {
       op: op,
+      expectedProject: op === "panel_toggle_comp_expr" ? scanTarget :
+        op === "panel_apply_expr_selected" ? panel.projectTarget() : null,
       args: args || {},
       undoName: "AE MCP Studio: " + op,
       suppressDialogs: true
     }, timeoutMs || 15000).then(function (env) {
-      if (env && env.ok === false) {
-        var msg = (env.error && env.error.message) ? env.error.message : "ExtendScript error";
-        throw new Error(msg);
+      var result = hostResult(env);
+      if (op === "panel_scan_comp_expressions" && result && result.items) {
+        result.items.forEach(function (item) {
+          item.projectTarget = env.projectTarget;
+          item.compId = result.comp.id;
+        });
       }
-      return env ? env.data : null;
+      return result;
     });
   }
 
   function runRawEval(code, undoName) {
     return panel.enqueueOp("op", {
       op: "__eval",
+      expectedProject: panel.projectTarget(),
       args: { code: code },
       undoName: undoName || "AE MCP Studio: Library JSX",
       suppressDialogs: true
-    }, 30000).then(function (env) {
-      if (env && env.ok === false) {
-        var msg = (env.error && env.error.message) ? env.error.message : "EvalScript error";
-        throw new Error(msg);
-      }
-      return env ? env.data : null;
-    });
+    }, 30000).then(hostResult);
   }
 
   function getFilteredSnippets() {
@@ -406,10 +417,11 @@
         bToggle.title = "Toggle expressionEnabled";
         bToggle.addEventListener("click", function () {
           runHostOp("panel_toggle_comp_expr", {
+            comp: "@id:" + it.compId,
             layerId: it.layerId,
             propPath: it.propPath,
             enabled: !it.enabled
-          }).then(function (res) {
+          }, 15000, it.projectTarget).then(function (res) {
             it.enabled = !!res.enabled;
             it.error = res.error || "";
             renderCompExprList();

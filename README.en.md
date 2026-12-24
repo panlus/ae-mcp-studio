@@ -90,6 +90,8 @@ To use Streamable HTTP, run `npm run start:http` and connect to `http://127.0.0.
 - Compare server, panel and JSX versions. If the running server differs from its package on disk, restart the reported MCP client. Matching version labels cannot distinguish builds. Check `hostStatus.aeVersion`, `projectFile` and `activeComp`. No active comp is fine. Open one for composition operations.
 - Share only the returned `record` (client, request, target, elapsed milliseconds and result). Redact sensitive filenames. Never share the bridge file or token.
 
+**Project changes**　Before the first edit in each MCP session, confirm the project with `ae_status` or `ae_project(action="info")`. After Save As, restoring a snapshot, reopening the same file or reconnecting the panel, read the project again and identify the comp and layers before starting new work. Do not replay old requests. Saving in place, creating a snapshot and switching comps keep the current target. After a source upgrade, close and reopen the panel and restart the client's MCP server.
+
 **First test**　Fully quit and reopen the AI client. With a composition open in AE and the panel showing **READY**, send this prompt.
 
 > Call `ae_status` and report the active composition’s name, resolution, duration and layer count. Then create a separate five-second composition. Move a circle from left to right with two native Bezier position keyframes at 0 and 4 seconds, easing into and out of the motion. Use `ae_render_visual` to export a contact sheet at 0, 2 and 4 seconds. Give me the image path. Leave the original composition unchanged and keep the project unsaved.

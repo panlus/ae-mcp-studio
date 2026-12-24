@@ -51,7 +51,7 @@ test("bridge-client verifies token auth, callOp, and 4s-style dialog watchdog ab
     const port = server.address().port;
     fs.writeFileSync(
       bridgeFile,
-      JSON.stringify({ host: "127.0.0.1", port, token, dialogPolicy: "notify" }),
+      JSON.stringify({ host: "127.0.0.1", port, token, projectGuard: 1, dialogPolicy: "notify" }),
       "utf8"
     );
 

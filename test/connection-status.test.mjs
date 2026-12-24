@@ -78,7 +78,7 @@ test("production panel reads status on bootstrap and refresh, clears stale succe
   const f = panelFixture({ start: true });
   const text = id => f.elements.get(id).textContent;
   f.reply(0, { modules: [], loadErrors: [] });
-  f.reply(1, { ok: true, data: project });
+  f.reply(1, { ok: true, data: project, projectTarget: { id: "one", file: null } });
   await f.flush();
   assert.match(text("statusText"), /READY|就绪/);
   assert.match(text("vHost"), /AE 27/);

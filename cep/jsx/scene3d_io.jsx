@@ -979,7 +979,7 @@ AEMCP_STUDIO.batchFailure = function (op, out) {
     return null;
 };
 
-AEMCP_STUDIO.registerOp("batch_run", function (args) {
+AEMCP_STUDIO.registerOp("batch_run", function (args, target) {
     if (!args || !AEMCP_STUDIO.isArray(args.steps) || args.steps.length === 0) {
         throw new Error("batch_run requires non-empty 'steps' array");
     }
@@ -1011,6 +1011,8 @@ AEMCP_STUDIO.registerOp("batch_run", function (args) {
             if (!AEMCP_STUDIO.ops.hasOwnProperty(st.op) || typeof fn !== "function") {
                 throw new Error("Unknown op in batch: " + st.op);
             }
+            // Menu commands can replace the active project inside an Undo group.
+            if (i && target) AEMCP_STUDIO_checkProject(target, AEMCP_STUDIO_projectTarget());
             row.data = fn(st.args || {});
             msg = AEMCP_STUDIO.batchFailure(st.op, row.data);
             row.ok = !msg;
@@ -1018,6 +1020,10 @@ AEMCP_STUDIO.registerOp("batch_run", function (args) {
             if (msg) row.error = String(msg);
         } catch (eStep) {
             row.ok = false;
+            if (eStep.code === "PROJECT_CHANGED" || eStep.code === "PROJECT_UNCONFIRMED") {
+                row.code = eStep.code;
+                onError = "stop";
+            }
             row.error = String((eStep && eStep.message) || eStep);
             details = eStep && eStep.details;
             if (details) row.details = details;

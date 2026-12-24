@@ -112,7 +112,7 @@ export function registerProjectTool(server, bridge) {
             // Only the JSX pre-open guard can confirm that AE never attempted to open this copy.
             // Keep the file on timeout, failure inside app.open, or an uncertain path result.
             error.details = { ...error.details, snapshotPath, workingCopyPath };
-            if (error.code === "EXTENDSCRIPT_ERROR" && error.details.details?.openAttempted === false) {
+            if (["EXTENDSCRIPT_ERROR", "PROJECT_CHANGED", "PROJECT_UNCONFIRMED"].includes(error.code) && error.details.details?.openAttempted === false) {
               try {
                 const now = fs.lstatSync(workingCopyPath);
                 if (now.isFile() && copy.dev === now.dev && copy.ino === now.ino &&

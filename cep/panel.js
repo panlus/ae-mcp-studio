@@ -135,6 +135,7 @@
       status_ready: "READY",
       pending: "CHECK PROJECT",
       pending_host: "Panel connected, project unconfirmed. Wait for operations to finish and retry ae_status.",
+      changed_project: "Check the new project, then reload JSX or rescan the composition before editing.",
       untitled: "Untitled",
       open_comp: "Open a composition",
       permission_off: "PERMISSION OFF",
@@ -238,6 +239,7 @@
       status_ready: "就绪",
       pending: "工程待确认",
       pending_host: "面板已连接，工程待确认。请等待操作结束后重试 ae_status。",
+      changed_project: "工程已切换或待确认。请核对工程，重载 JSX 或重新扫描合成后再操作。",
       untitled: "未保存工程",
       open_comp: "请打开合成",
       permission_off: "权限关闭",
@@ -357,6 +359,7 @@
 
   var hostInfo = { aeVersion: null, modules: [], loadErrors: [], scriptingFileNetworkEnabled: null };
   var lastProject = null;
+  var panelTarget = null;
   var jsxLoaded = false;
 
   var queue = [];
@@ -489,6 +492,7 @@
       port: activePort,
       host: "127.0.0.1",
       token: token,
+      projectGuard: 1,
       pid: process.pid,
       extRoot: extRoot,
       dialogPolicy: dialogPolicy,
@@ -572,7 +576,7 @@
     }
 
     var invoke = function (allowRetry) {
-      var callExpr = "typeof AEMCP_STUDIO_runFile === 'function' ? AEMCP_STUDIO_runFile(" + JSON.stringify(reqForward) + ") : '__NO_HOST__'";
+      var callExpr = "typeof AEMCP_STUDIO_projectTarget === 'function' && typeof AEMCP_STUDIO_runFile === 'function' ? AEMCP_STUDIO_runFile(" + JSON.stringify(reqForward) + ") : '__NO_HOST__'";
       evalRaw(callExpr, function (err, raw) {
         if (settled) return;
         if (err) return finish(err);
@@ -617,6 +621,7 @@
     var readingStatus = job.kind === "reload" || job.reqObj.op === "status";
     if (readingStatus) {
       lastProject = null;
+      panelTarget = null;
       hostInfo.scriptingFileNetworkEnabled = null;
     }
     if (job.kind === "reload") {
@@ -629,17 +634,26 @@
 
     var finished = false;
     var timedOut = false;
+    function describeJob(result) {
+      var target = job.reqObj.expectedProject || (result && result.projectTarget);
+      var file = target && (target.file ? String(target.file).split(/[\\/]/).pop() : t("untitled"));
+      var clientName = (job.clientName || "").replace(/[\r\n]/g, " ").slice(0, 128);
+      return [job.reqObj.op, clientName, file, (Date.now() - activeStart) + "ms"].filter(Boolean).join(" · ");
+    }
     var timer = setTimeout(function () {
       timedOut = true;
       lastProject = null;
+      panelTarget = null;
       if (activeCall && activeCall.id === jobId) activeCall.timedOut = true;
       var err = new Error("ExtendScript timeout after " + job.timeoutMs + "ms (op=" + job.reqObj.op + "). AE may still be running; the queue waits for its callback.");
-      addLog(err.message, "warn");
+      addLog("TIMEOUT " + describeJob(), "warn");
       job.reject(err);
       // Neither timeout nor reset can stop an evalScript already sent to AE.
     }, job.timeoutMs);
     activeCall.release = function () {
       timedOut = true; // Also prevent any pending bootstrap callback from replaying.
+      lastProject = null;
+      panelTarget = null;
       clearTimeout(timer);
       job.reject(new Error("Active call manually released; the old host operation may still be running"));
     };
@@ -651,23 +665,36 @@
       if (activeCall && activeCall.id === jobId) {
         activeCall = null;
       }
-      if (readingStatus && !timedOut && !err && data && data.ok && data.data) {
-        var st = data.data;
+      if (!timedOut && !err && data && data.ok && (readingStatus || data.projectStatus)) {
+        var st = data.projectStatus || data.data || {};
         hostInfo = { aeVersion: st.aeVersion, modules: st.modules || [], loadErrors: st.loadErrors || [],
           scriptingFileNetworkEnabled: st.scriptingFileNetworkEnabled };
-        if (st.aeVersion && st.projectAvailable === true &&
-            (st.projectFile === null || typeof st.projectFile === "string")) lastProject = st;
+        if (st.aeVersion && st.projectAvailable === true && data.projectTarget &&
+            data.projectTarget.id && data.projectTarget.file === st.projectFile &&
+            (st.projectFile === null || typeof st.projectFile === "string")) {
+          lastProject = st;
+          panelTarget = data.projectTarget || null;
+        }
+      }
+      if (!timedOut && data && ((data.error && data.error.code === "PROJECT_CHANGED") ||
+          (data.ok && (job.reqObj.op === "project_open" ||
+           (job.reqObj.op === "project_save" && job.reqObj.args.saveAsPath))))) {
+        lastProject = null;
+        panelTarget = null;
       }
       if (err) {
-        addLog("ERR " + job.reqObj.op + ": " + err.message, "err");
+        addLog("ERR " + describeJob(data) + " · " + err.message, "err");
         job.reject(err);
       } else if (data && (data.ok === false || (data.data && data.data.ok === false))) {
         var failure = data.ok === false ? data.error : data.data;
+        if (failure && failure.code === "PROJECT_UNCONFIRMED" && job.reqObj.expectedProject === undefined) {
+          failure.message = "Update the MCP server and restart your AI client, then run ae_status. 请更新服务并重启 AI 客户端，再核对工程。";
+        }
         var msg = (failure && failure.message) ? failure.message : "Host operation failed";
-        addLog("FAIL " + job.reqObj.op + ": " + msg, "warn");
+        addLog("FAIL " + describeJob(data) + " · " + msg, "warn");
         job.resolve(data);
       } else {
-        addLog("OK " + job.reqObj.op + " (" + (data && data.ms != null ? data.ms : (Date.now() - activeStart)) + "ms)", "ok");
+        addLog("OK " + describeJob(data), "ok");
         job.resolve(data);
       }
       updateUI();
@@ -693,6 +720,7 @@
     return new Promise(function (resolve, reject) {
       var job = {
         kind: kind,
+        clientName: client ? String(client.name || "MCP") : "CEP",
         reqObj: reqObj,
         timeoutMs: timeoutMs || DEFAULT_TIMEOUT_MS,
         resolve: resolve,
@@ -850,10 +878,11 @@
         var timeoutMs = Number(body.timeoutMs) > 0 ? Number(body.timeoutMs) : DEFAULT_TIMEOUT_MS;
         return enqueueOp("op", {
           op: body.op,
+          expectedProject: body.expectedProject,
           args: body.args || {},
           undoName: body.undoName || ("AE MCP Studio: " + body.op),
           suppressDialogs: body.suppressDialogs !== false
-        }, timeoutMs, { req: req, res: res }).then(function (out) {
+        }, timeoutMs, { req: req, res: res, name: body.client }).then(function (out) {
           sendJson(res, 200, out);
         });
       }).catch(function (e) {
@@ -869,10 +898,11 @@
         var timeoutMs = Number(body.timeoutMs) > 0 ? Number(body.timeoutMs) : DEFAULT_TIMEOUT_MS;
         return enqueueOp("op", {
           op: "__eval",
+          expectedProject: body.expectedProject,
           args: { code: body.code },
           undoName: body.undoName || "AE MCP Studio: eval_jsx",
           suppressDialogs: body.suppressDialogs !== false
-        }, timeoutMs, { req: req, res: res }).then(function (out) {
+        }, timeoutMs, { req: req, res: res, name: body.client }).then(function (out) {
           sendJson(res, 200, out);
         });
       }).catch(function (e) {
@@ -998,6 +1028,7 @@
     extRoot: extRoot,
     realExtRoot: realExtRoot,
     enqueueOp: enqueueOp,
+    projectTarget: function () { return panelTarget; },
     addLog: addLog,
     showToast: showToast,
     switchTab: switchTab,

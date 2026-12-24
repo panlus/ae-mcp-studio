@@ -37,7 +37,7 @@ import { registerPresetTool } from "./tools/preset.mjs";
 export const STUDIO_INSTRUCTIONS = [
   "You are operating After Effects through AE MCP Studio (ae-mcp-studio v0.3.2).",
   "1. Editability first: NEVER bake dense per-frame keyframes unless explicitly requested; use ae_keyframe with Cubic-Bezier curves/presets or clean expressions, and organize/color-label layers cleanly.",
-  "2. Inspect before mutating: call ae_status, ae_comp(info), ae_shape(inspect), or ae_effect(list/probe_enum) before guessing matchNames or plugin enum values. Bound large reads first. After uncertain or partial writes, inspect the target and retry only unfinished steps. Check the stack before adding another effect or shape. A name alone does not identify a new object.",
+  "2. Start editing with ae_status or ae_project(info) to confirm the project. After Save As, restore, reconnect or PROJECT_CHANGED/PROJECT_UNCONFIRMED, stop old edits. Read the project again, verify the intended file and re-identify comp/layers before starting new work. Never automatically replay old requests. After uncertain writes, inspect results first. Inspect properties and the effect stack before adding objects or guessing parameter values.",
   "3. Stateless stable addressing: always pass explicit 'comp' and '@id:<layerId>' across calls; never assume the user kept the active comp or layer indices unchanged.",
   "4. Hybrid 3D Renderer Precomp: NEVER degrade an entire Classic 3D master comp to Cinema 4D just for localized extruded text/shapes; isolate extruded geometry into a child precomp with ae_3d(action='hybrid_precomp') (Collapse Transformations OFF + world-space camera sync).",
   "5. Modal dialog safety: if any tool fails with code BLOCKED_BY_DIALOG, STOP mutating calls, report the dialog title/text (or inspect/dismiss with ae_dialog), and recover cleanly.",
@@ -45,8 +45,9 @@ export const STUDIO_INSTRUCTIONS = [
   "7. ExtendScript escape hatch: ae_eval_jsx runs strictly ES3 (var/function only; no let/const/arrow functions/Object.keys/chained ternaries). See skills/ae-mcp-studio/SKILL.md for full compositing craft & AE gotchas."
 ].join("\n");
 
-export function createStudioMcpServer(bridge = defaultBridge) {
-  const server = new McpServer(
+export function createStudioMcpServer(transportBridge = defaultBridge) {
+  const bridge = transportBridge.createSession?.() ?? transportBridge;
+  const mcp = new McpServer(
     {
       name: "ae-mcp-studio",
       version: "0.3.2"
@@ -56,6 +57,13 @@ export function createStudioMcpServer(bridge = defaultBridge) {
     }
   );
 
+  const server = bridge.runTool ? {
+    server: mcp.server,
+    registerTool(name, config, handler) {
+      return mcp.registerTool(name, config, (args, extra) =>
+        bridge.runTool(name, args, () => handler(args, extra), mcp.server.getClientVersion()));
+    }
+  } : mcp;
   registerStatusTool(server, bridge);
   registerDialogTool(server, bridge);
   registerEvalJsxTool(server, bridge);
@@ -85,7 +93,7 @@ export function createStudioMcpServer(bridge = defaultBridge) {
   registerPresetTool(server, bridge);
   registerLibraryTool(server, bridge);
 
-  return server;
+  return mcp;
 }
 
 function parseCliArgs(argv) {

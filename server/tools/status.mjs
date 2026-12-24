@@ -36,17 +36,25 @@ export function buildDiagnostics({ client = "unknown", diskVersion, panelInstall
     (hostStatus.projectFile === null || typeof hostStatus.projectFile === "string"));
   if (connected && !projectConfirmed) {
     const blocked = hasDialogs || bridgeError?.code === "BLOCKED_BY_DIALOG";
+    const outdated = bridgeError?.code === "PROJECT_GUARD_UNAVAILABLE";
     issues.push({
-      code: blocked ? "HOST_BLOCKED" : health?.busy ? "PANEL_BUSY" : "PROJECT_UNCONFIRMED",
+      code: blocked ? "HOST_BLOCKED" : health?.busy ? "PANEL_BUSY" : outdated ? bridgeError.code : "PROJECT_UNCONFIRMED",
       severity: "error",
       message: "Panel connected, project unconfirmed. 面板已连接，工程待确认。",
       fix: blocked ? "Handle the AE dialog, then retry ae_status. 处理弹窗后重读。"
         : health?.busy ? "Wait for the panel operation to finish, then retry ae_status. 等待当前操作完成后重读。"
+        : outdated ? `Reopen the updated panel, reload JSX and restart ${client}. 重新打开更新后的面板，重载 JSX 并重启对应客户端。`
         : "Check AE and panel logs. Update older panels, reload JSX and retry ae_status. 查看面板日志，更新旧面板并重载 JSX 后重读。"
     });
   } else if (projectConfirmed && !hostStatus.activeComp) {
     issues.push({ code: "NO_ACTIVE_COMP", severity: "info", message: "No active composition.",
       fix: "Open a composition for comp operations. 操作合成前请打开合成。" });
+  }
+
+  if (projectConfirmed && hostStatus.projectChange) {
+    issues.push({ code: "PROJECT_RESELECTED", severity: "info",
+      message: hostStatus.projectChange.message,
+      fix: "Verify the file and identify the comp and layers again. 核对工程，重新定位合成和图层。" });
   }
 
   if (!connected) {

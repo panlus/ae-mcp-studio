@@ -45,8 +45,8 @@ export function loadHost({ missing = [], append = {} } = {}) {
   vm.runInContext(fs.readFileSync(path.join(jsxRoot, "host.jsx"), "utf8"), context, { filename: "host.jsx", timeout: 1000 });
   const studio = context.AEMCP_STUDIO;
   return { context, studio, loaded, registrations, hostEvents,
-    run(op, args = {}) {
-      studio.readFixture = JSON.stringify({ op, args });
+    run(op, args = {}, expectedProject = context.AEMCP_STUDIO_projectTarget()) {
+      studio.readFixture = JSON.stringify({ op, args, expectedProject });
       context.AEMCP_STUDIO_readTextFile = () => studio.readFixture;
       return JSON.parse(context.AEMCP_STUDIO_runFile("memory-only-request"));
     }

@@ -153,12 +153,8 @@ export function registerAudioTool(server, bridge) {
         });
         let fps = args.fps;
         if (!fps && args.applyToComp !== false) {
-          try {
-            const cInfo = await bridge.callOp("comp_time_get", { comp: args.comp });
-            fps = cInfo?.frameRate;
-          } catch {
-            // fallback 30
-          }
+          const cInfo = await bridge.callOp("comp_time_get", { comp: args.comp });
+          fps = cInfo?.frameRate;
         }
         const env = extractAudioEnvelope(decoded.samples, {
           sampleRate: decoded.sampleRate,

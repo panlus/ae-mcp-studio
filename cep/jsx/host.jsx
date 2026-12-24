@@ -75,6 +75,35 @@ function AEMCP_STUDIO_readTextFile(fsPath) {
     }
 }
 
+// Keep the live root, never its numeric ID. New projects and restored copies
+// can reuse every item ID. Save As also changes the target without a new root.
+function AEMCP_STUDIO_projectTarget() {
+    var p = app.project;
+    if (!p) {
+        AEMCP_STUDIO.projectRoot = null;
+        return null;
+    }
+    var root = p.rootFolder || p, sameRoot = false;
+    // AE invalidates old native handles on File > Open. Even comparing an
+    // invalid FolderItem with === can throw "Object is invalid" in AE 27.
+    try { sameRoot = AEMCP_STUDIO.projectRoot === root; } catch (invalidRoot) {}
+    if (!sameRoot) {
+        AEMCP_STUDIO.projectRoot = root;
+        AEMCP_STUDIO.projectId = new Date().getTime() + "-" + Math.random();
+    }
+    return { id: AEMCP_STUDIO.projectId, file: p.file ? p.file.fsName : null };
+}
+
+function AEMCP_STUDIO_checkProject(expected, current) {
+    if (current && expected && expected.id === current.id && expected.file === current.file) return;
+    var changed = !!(expected && current);
+    var error = new Error((changed ? "Active project changed. " : "Project unconfirmed. ") +
+        "Read ae_status or ae_project(info), verify the project and targets, then start a new operation. Do not replay the previous request.");
+    error.code = changed ? "PROJECT_CHANGED" : "PROJECT_UNCONFIRMED";
+    error.details = { expectedFile: expected ? expected.file : null, currentFile: current ? current.file : null };
+    throw error;
+}
+
 function AEMCP_STUDIO_runFile(reqPath) {
     var t0 = new Date().getTime();
     var req = null;
@@ -88,6 +117,15 @@ function AEMCP_STUDIO_runFile(reqPath) {
             throw new Error("Invalid request payload: missing op");
         }
 
+        // This is the first point *after* both the CEP queue and AE's own
+        // evalScript queue. A check before dispatch alone would race File > Open.
+        var target = AEMCP_STUDIO_projectTarget();
+        var isReadOnly = AEMCP_STUDIO.readOnlyOps[req.op] === true;
+        var writes = !isReadOnly || req.op === "render_frame" || req.op === "render_bypass_restore";
+        if (writes || req.expectedProject) {
+            AEMCP_STUDIO_checkProject(req.expectedProject, target);
+        }
+
         if (req.suppressDialogs !== false) {
             try {
                 app.beginSuppressDialogs();
@@ -96,7 +134,6 @@ function AEMCP_STUDIO_runFile(reqPath) {
             } catch (eSup) {}
         }
 
-        var isReadOnly = !!AEMCP_STUDIO.readOnlyOps[req.op];
         // Saving is not undoable. Opening a file changes the active project's undo stack.
         var fileOp = req.op === "project_open" || req.op === "project_save" || req.op === "project_snapshot_prep";
         if (!fileOp && !isReadOnly && req.undo !== false) {
@@ -113,11 +150,14 @@ function AEMCP_STUDIO_runFile(reqPath) {
             if (typeof fn !== "function") {
                 throw new Error("Unknown host operation: " + req.op);
             }
-            data = fn(req.args || {});
+            data = fn(req.args || {}, target);
         }
 
         return JSON.stringify({
             ok: true,
+            projectTarget: target,
+            projectStatus: (req.op === "project_info" || req.op === "panel_scan_comp_expressions") &&
+                AEMCP_STUDIO.ops.status ? AEMCP_STUDIO.ops.status() : undefined,
             data: data,
             ms: new Date().getTime() - t0
         });
@@ -129,7 +169,11 @@ function AEMCP_STUDIO_runFile(reqPath) {
             file: (err && err.fileName) ? String(err.fileName) : null,
             sourceLine: (err && err._sourceLine) ? String(err._sourceLine) : null
         };
-        if (req && req.op !== "__eval" && err && err.details) errObj.details = err.details;
+        if (err && (err.code === "PROJECT_CHANGED" || err.code === "PROJECT_UNCONFIRMED")) {
+            errObj.code = err.code;
+            errObj.details = err.details;
+            if (req && req.op === "project_open") errObj.details.openAttempted = false;
+        } else if (req && req.op !== "__eval" && err && err.details) errObj.details = err.details;
         return JSON.stringify({
             ok: false,
             error: errObj,

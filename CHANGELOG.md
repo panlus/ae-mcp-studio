@@ -4,6 +4,12 @@
 
 The main branch still reports `0.3.2`. The changes below apply to source checkouts updated after the `v0.3.2` tag.
 
+### Connection diagnostics and project changes · 2026-12-25
+
+- `ae_status` distinguishes panel reachability from a fresh AE project read. A busy panel, modal dialog or failed host query leaves the project unconfirmed. The bilingual panel shows the last project and active composition read.
+- Each MCP session confirms its project using `ae_status` or `ae_project(info)` before editing. AE checks queued operations and custom scripts at dispatch. After switching projects, restoring a working copy, saving under a new path or reconnecting, inspect the new target before starting new work.
+- Reopen the updated panel and restart the client's MCP server together. Older builds with the same version label may lack the project check.
+
 ### Windows installer, MCP setup and panel updates · 2026-12-25
 
 - `npm run build:win-installer` builds a bilingual, per-user Windows x64 installer for internal testing. It bundles Node.js and supports in-place repair, upgrades, legacy data import and uninstall.
