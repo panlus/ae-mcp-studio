@@ -380,6 +380,7 @@ AEMCP_STUDIO.registerOp("layer_create", function (args) {
         if (!always3D && use3D !== undefined) lyr.threeDLayer = !!use3D;
         if (args.position) lyr.property("ADBE Transform Group").property("ADBE Position").setValue(args.position);
         if (parent) lyr.parent = parent;
+        if (args.label !== undefined) lyr.label = Number(args.label);
         if (args.inPoint !== undefined) lyr.inPoint = Number(args.inPoint);
         if (args.outPoint !== undefined) lyr.outPoint = Number(args.outPoint);
         return {

@@ -70,7 +70,7 @@ export function registerLayerTool(server, bridge) {
         effectsActive: z.boolean().optional(),
         environmentLayer: z.boolean().optional(),
         motionBlur: z.boolean().optional(),
-        label: z.number().int().min(0).max(16).optional(),
+        label: z.number().int().min(0).max(16).optional().describe("Layer label for create and set. Use 0 for None, 1–16 for AE label colors. Omit to keep the default or existing label."),
         inPoint: z.number().optional(),
         outPoint: z.number().optional(),
         startTime: z.number().optional(),
