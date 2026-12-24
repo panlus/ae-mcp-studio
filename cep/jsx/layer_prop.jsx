@@ -677,11 +677,26 @@ AEMCP_STUDIO.registerOp("property_set", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
     var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
-    if (!AEMCP_STUDIO.isWritableProp(prop)) {
-        throw new Error("Property '" + prop.name + "' cannot be set directly");
+    var label = "Layer '" + lyr.name + "', " + JSON.stringify(args.property) + " -> '" + prop.name + "' (" + prop.matchName + ")";
+    var status = "failed";
+    try {
+        if (!AEMCP_STUDIO.isWritableProp(prop)) throw new Error("Property '" + prop.name + "' cannot be set directly");
+        status = "unknown";
+        prop.setValue(args.value);
+        status = "partial";
+        var result = AEMCP_STUDIO.serializePropMeta(prop, true);
+        if (result.valueError || result.metadataError) throw new Error(result.valueError || result.metadataError);
+        return result;
+    } catch (eSet) {
+        var reason = status === "partial" ? "setValue completed but readback failed. " : "";
+        if (status === "unknown") reason = "Write outcome uncertain. ";
+        var message = String(eSet);
+        var failure = new Error(label + ": " + reason + message + (/[.!?]$/.test(message) ? " " : ". ") +
+            "Read ae_property(get) before retrying.");
+        failure.details = { status: status };
+        try { failure.details.property = AEMCP_STUDIO.serializePropMeta(prop, false, true); } catch (ignored) {}
+        throw failure;
     }
-    prop.setValue(args.value);
-    return AEMCP_STUDIO.serializePropMeta(prop, true);
 }, false);
 
 AEMCP_STUDIO.dumpPropTree = function (group, depth, maxDepth, counter, maxNodes, includeValues) {
@@ -826,6 +841,10 @@ AEMCP_STUDIO.registerOp("keyframe_get", function (args) {
     if (!match) return readKeys(prop, null);
     axis = names[Number(match[1])];
     if (axis === "z" && lyr.threeDLayer === false) throw new Error("No zPosition on a 2D layer");
+    // AE can still resolve a hidden follower after the user recombines Position.
+    if (!AEMCP_STUDIO.resolveProperty(lyr, "position").dimensionsSeparated) {
+        throw new Error(axis + "Position is inactive. Read the combined 'position' instead.");
+    }
     try {
         return readKeys(prop, axis);
     } catch (axisError) {

@@ -13,7 +13,7 @@ export function registerEvalJsxTool(server, bridge) {
     "ae_eval_jsx",
     {
       description:
-        "Controlled ES3 ExtendScript escape hatch wrapped in UndoGroup and try/catch. Injects helpers: project, comp, findComp(ref), findLayer(comp, ref), resolveProp(layer, ref), log(...). Returns result, logs, and exact line/sourceLine on errors. Strictly use ES3 syntax (var/function only).",
+        "Prefer a domain tool. Custom ES3 ExtendScript runs in an UndoGroup with project, comp, findComp(ref), findLayer(comp, ref), resolveProp(layer, ref), log(...). Returns result and logs. Errors include phase, hint and user line/sourceLine when available. Use var/function only. Inspect changes after runtime errors or timeouts before retrying.",
       inputSchema: {
         code: z.string().min(1).describe("ES3 ExtendScript function body. Use 'return ...;' to return data."),
         undoName: z.string().optional().describe("Custom AE Undo group label."),

@@ -13,7 +13,7 @@ export function registerPropertyTool(server, bridge) {
         action: z.enum(["get", "set", "tree", "separate"]),
         comp: ref.optional(),
         layer: ref,
-        property: z.union([z.string(), z.array(ref)]).optional(),
+        property: z.union([z.string(), z.array(ref)]).optional().describe("Use opacity or ADBE Transform Group.ADBE Opacity. Use a path array for names containing dots."),
         value: z.unknown().optional(),
         root: z.union([z.string(), z.array(ref)]).optional(),
         maxDepth: z.number().int().min(1).max(10).optional(),

@@ -1,4 +1,14 @@
-# Property path contract (0.3.2)
+# Property path contract
+
+## Reading and editing properties
+
+- Use `opacity` or `ADBE Transform Group.ADBE Opacity` from the layer. In `ae_shape` stroke parameters use `ADBE Vector Stroke Width`. A failed lookup identifies the parent and missing segment. Hints never redirect a write.
+- In current source builds, `ae_keyframe(get)` returns `numKeys` and `keys` for combined Position. A separated leader returns `dimensionsSeparated: true` and `axes.x`, `axes.y`, plus `axes.z` on 3D layers. Each axis has its own keys and times. A keyless follower includes `currentValue`. If a follower cannot be read, check `partial` and that axis's `error`. Direct axis queries use the same per-axis format while separated.
+- Use `ae_effect(list)` on the target layer. Check the instance index, parameter matchName, type, state, available bounds and keys. `canSetValue` is inferred from type. An unreadable item can report `metadataError` or `valueError`. A custom plug-in UI may expose additional controls.
+- Pass a literal parameter map such as `{"ADBE Ramp-0001":[960,520]}`. For `EFFECT_SET_FAILED`, inspect `written` and each failed row's original `key`, `phase`, `error`, `hint` and optional `parameter` or `suggestedKey`. A setter exception leaves the write outcome unknown. A readback failure after a successful setter keeps the key in `written`. Read back changes before retrying failed keys.
+- Custom JSX errors carry a phase and hint in the tool's error details. A syntax failure precedes execution. After runtime errors or timeouts inspect the target first. Only a mapped user line gets a source excerpt.
+
+## Lookup rules
 
 `resolveProperty(layer, ref)` returns the native Property/PropertyGroup (or the root for an empty array), without copying or mutating it. Inputs come from the existing property/keyframe/expression/audio/panel tools and the project's alias table. `stepProperty(group, segment)` remains available to effects, shapes, text selectors and masks.
 

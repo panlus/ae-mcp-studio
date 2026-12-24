@@ -15,10 +15,15 @@ AEMCP_STUDIO.collectEffectParams = function (fx, onlyEnabled, includeValues) {
     var params = [];
     var i, pr, meta;
     for (i = 1; i <= fx.numProperties; i++) {
-        pr = fx.property(i);
-        if (!pr) continue;
-        if (onlyEnabled && !pr.enabled) continue;
-        meta = AEMCP_STUDIO.serializePropMeta(pr, includeValues !== false);
+        try {
+            pr = fx.property(i);
+            if (!pr) continue;
+            if (onlyEnabled && !pr.enabled) continue;
+            meta = AEMCP_STUDIO.serializePropMeta(pr, includeValues !== false);
+        } catch (eMeta) {
+            if (onlyEnabled) continue;
+            meta = { index: i, metadataError: String((eMeta && eMeta.message) || eMeta) };
+        }
         params.push(meta);
     }
     return params;
@@ -102,6 +107,50 @@ AEMCP_STUDIO.registerOp("effect_add", function (args) {
     });
 }, false);
 
+/* Only suggest a correction after a failed literal lookup. Never retry a write. */
+AEMCP_STUDIO.effectParamFailure = function (fx, key, pr, err, written) {
+    var row = { key: key, ok: false, error: String((err && err.message) || err) };
+    var quote = key.charAt(0), candidate, found, meta;
+    if (!pr) {
+        row.hint = "Use ae_effect(list) on this layer and copy the parameter matchName or #index.";
+        if (pr === null && key.length > 2 && (quote === '"' || quote === "'") && key.charAt(key.length - 1) === quote) {
+            candidate = key.substring(1, key.length - 1);
+            try {
+                found = AEMCP_STUDIO.stepProperty(fx, candidate);
+                if (found && (found.matchName === candidate || found.name === candidate)) {
+                    row.suggestedKey = candidate;
+                    row.hint = "Remove the extra quotes inside the key. The parameter is '" + candidate + "'.";
+                }
+            } catch (eLookup) {}
+        }
+        return row;
+    }
+    row.hint = "Check the parameter type, range and enabled state with ae_effect(list).";
+    try {
+        meta = AEMCP_STUDIO.serializePropMeta(pr, false, true);
+        row.parameter = meta;
+        if (meta.propertyType !== "PROPERTY" || meta.valueType === "NO_VALUE" || meta.valueType === "CUSTOM_VALUE") {
+            row.hint = "This control cannot be set directly. Inspect scriptable parameters with ae_effect(list).";
+        } else if (meta.valueType === "SHAPE" || meta.valueType === "TEXT_DOCUMENT" || meta.valueType === "MARKER") {
+            row.hint = "This type requires a native AE object. A plain JSON value cannot represent it directly.";
+        } else if (meta.numKeys > 0) {
+            row.hint = "This parameter has keys. Use ae_keyframe(edit) or ae_keyframe(set) with clearExisting=false.";
+        } else if (meta.enabled === false) {
+            row.hint = "This parameter is disabled. Check the effect mode and its dependent controls.";
+        } else if (meta.valueType === "TwoD" || meta.valueType === "TwoD_SPATIAL") {
+            row.hint = "Supply two numbers as [x, y] and check the effect's allowed range.";
+        } else if (meta.valueType === "ThreeD" || meta.valueType === "ThreeD_SPATIAL") {
+            row.hint = "Supply three numbers as [x, y, z] and check the effect's allowed range.";
+        } else if (meta.valueType === "COLOR") {
+            row.hint = "Supply an RGBA array of four numbers, e.g. [1, 0, 0, 1].";
+        } else if (meta.valueType === "OneD") {
+            row.hint = "Supply a number within the reported bounds. Check dropdown options with ae_effect(list).";
+        }
+    } catch (eMeta) {}
+    if (written) row.hint = "setValue completed but readback failed. Inspect the effect before retrying.";
+    return row;
+};
+
 AEMCP_STUDIO.registerOp("effect_set", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var layer = AEMCP_STUDIO.findLayer(comp, args.layer);
@@ -127,13 +176,16 @@ AEMCP_STUDIO.registerOp("effect_set", function (args) {
         failure.details = { status: "unknown", failedField: field, written: written, paramsAttempted: false };
         throw failure;
     }
-    var results = [];
+    var results = [], firstFailure, uncertain = false;
     if (args.params && typeof args.params === "object") {
         var keys = AEMCP_STUDIO.objKeys(args.params);
-        var i, k, val, pr;
+        var i, k, val, pr, row, phase;
         for (i = 0; i < keys.length; i++) {
             k = keys[i];
             val = args.params[k];
+            /* A thrown lookup leaves undefined; only a completed miss (null) can suggest a spelling. */
+            pr = undefined;
+            phase = "lookup";
             try {
                 pr = AEMCP_STUDIO.stepProperty(fx, k);
                 if (!pr) {
@@ -142,7 +194,9 @@ AEMCP_STUDIO.registerOp("effect_set", function (args) {
                 if (!AEMCP_STUDIO.isWritableProp(pr)) {
                     throw new Error("Parameter '" + pr.name + "' cannot be set directly");
                 }
+                phase = "write";
                 pr.setValue(val);
+                phase = "readback";
                 written.push("params." + k);
                 results.push({
                     key: k,
@@ -153,11 +207,11 @@ AEMCP_STUDIO.registerOp("effect_set", function (args) {
                 });
             } catch (eParam) {
                 failed++;
-                results.push({
-                    key: k,
-                    ok: false,
-                    error: String(eParam.message || eParam)
-                });
+                row = AEMCP_STUDIO.effectParamFailure(fx, k, pr, eParam, phase === "readback");
+                row.phase = phase;
+                if (phase === "write") uncertain = true;
+                if (!firstFailure) firstFailure = row;
+                results.push(row);
             }
         }
     }
@@ -167,9 +221,13 @@ AEMCP_STUDIO.registerOp("effect_set", function (args) {
     };
     if (failed) {
         report.ok = false;
-        report.status = written.length ? "partial" : "failed";
+        report.comp = { id: comp.id, name: comp.name };
+        report.layer = { id: layer.id, index: layer.index, name: layer.name };
+        report.status = uncertain ? "unknown" : (written.length ? "partial" : "failed");
         report.code = "EFFECT_SET_FAILED";
-        report.message = failed + " effect parameter(s) failed. Inspect results before retrying.";
+        report.message = "Effect '" + fx.name + "', key '" + firstFailure.key + "': " + firstFailure.error +
+            (/[.!?]$/.test(firstFailure.error) ? " " : ". ") + firstFailure.hint;
+        if (uncertain) report.message += " Write outcome uncertain. Read back affected parameters before retrying.";
         report.written = written;
         report.failed = failed;
     }

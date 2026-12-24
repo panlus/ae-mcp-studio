@@ -57,14 +57,16 @@ AEMCP_STUDIO.applyParamMap = function (group, params) {
         val = params[k];
         pr = AEMCP_STUDIO.stepProperty(group, k);
         if (!pr) {
-            throw new Error("Parameter '" + k + "' not found in '" + group.name + "'");
+            throw new Error("Parameter '" + k + "' not found in '" + group.name + "' (" + group.matchName +
+                "). " + AEMCP_STUDIO.propertyHint(group, k, false));
         }
         if (pr.propertyType !== PropertyType.PROPERTY && val && typeof val === "object" && !AEMCP_STUDIO.isArray(val)) {
             subKeys = AEMCP_STUDIO.objKeys(val);
             for (j = 0; j < subKeys.length; j++) {
                 sk = subKeys[j];
                 subPr = AEMCP_STUDIO.stepProperty(pr, sk);
-                if (!subPr) throw new Error("Sub-parameter '" + sk + "' not found in '" + pr.name + "'");
+                if (!subPr) throw new Error("Sub-parameter '" + sk + "' not found in '" + pr.name + "' (" + pr.matchName +
+                    "). " + AEMCP_STUDIO.propertyHint(pr, sk, false));
                 subPr.setValue(val[sk]);
                 applied.push(pr.name + "." + subPr.name);
             }

@@ -165,8 +165,9 @@ AEMCP_STUDIO.withNewItem = function (add, configure, count, afterRemove) {
             try { if (count() === before) info.recovery = "unchanged"; } catch (eCheck) {}
         }
         var msg = cause && cause.message ? cause.message : String(cause);
-        if (info.recovery === "restored") msg += ". Removed the new item.";
-        if (info.recovery === "incomplete") msg += ". Addition uncertain. Inspect the target before retrying.";
+        var separator = /[.!?]$/.test(msg) ? " " : ". ";
+        if (info.recovery === "restored") msg += separator + "Removed the new item.";
+        if (info.recovery === "incomplete") msg += separator + "Addition uncertain. Inspect the target before retrying.";
         err = new Error(msg);
         err.details = info;
         throw err;
@@ -300,6 +301,24 @@ AEMCP_STUDIO.stepProperty = function (group, seg) {
     return null;
 };
 
+// Suggestions describe verified children only. Never redirect a failed write.
+AEMCP_STUDIO.propertyHint = function (parent, key, atLayer) {
+    try {
+        if (atLayer && key === "ADBE Opacity") {
+            var transform = AEMCP_STUDIO.stepProperty(parent, "ADBE Transform Group");
+            if (AEMCP_STUDIO.stepProperty(transform, key)) {
+                return "Use 'opacity' or 'ADBE Transform Group.ADBE Opacity'.";
+            }
+        }
+        if ((key === "width" || key === "strokeWidth") &&
+                (parent.matchName === "ADBE Vector Graphic - Stroke" || parent.matchName === "ADBE Vector Graphic - G-Stroke") &&
+                AEMCP_STUDIO.stepProperty(parent, "ADBE Vector Stroke Width")) {
+            return "Use 'ADBE Vector Stroke Width' under this stroke.";
+        }
+    } catch (ignored) {}
+    return "Use ae_property(tree) to find the child's exact matchName or index under this parent.";
+};
+
 AEMCP_STUDIO.resolveProperty = function (layer, ref) {
     if (!layer) throw new Error("resolveProperty requires a layer");
     var steps, aliasName, cursor, offset;
@@ -323,8 +342,13 @@ AEMCP_STUDIO.resolveProperty = function (layer, ref) {
     // An empty array retains the existing root-selection behavior.
     cursor = layer;
     for (offset = 0; offset < steps.length; offset++) {
-        cursor = AEMCP_STUDIO.stepProperty(cursor, steps[offset]);
-        if (!cursor) throw new Error("Property path broke at segment " + (offset + 1) + " ('" + steps[offset] + "')");
+        var child = AEMCP_STUDIO.stepProperty(cursor, steps[offset]);
+        if (!child) {
+            throw new Error("Property path broke at segment " + (offset + 1) + " ('" + steps[offset] + "')" +
+                " on layer '" + layer.name + "', path " + JSON.stringify(ref) + ", parent '" + cursor.name +
+                "' (" + cursor.matchName + "). " + AEMCP_STUDIO.propertyHint(cursor, steps[offset], offset === 0));
+        }
+        cursor = child;
     }
     return cursor;
 };
@@ -407,34 +431,43 @@ AEMCP_STUDIO.isWritableProp = function (prop) {
     );
 };
 
-AEMCP_STUDIO.serializePropMeta = function (prop, includeValue) {
-    var isProp = (prop.propertyType === PropertyType.PROPERTY);
+AEMCP_STUDIO.serializePropMeta = function (prop, includeValue, basicOnly) {
+    var type = prop.propertyType;
     var out = {
         index: prop.propertyIndex,
         name: prop.name,
         matchName: prop.matchName,
-        propertyType: AEMCP_STUDIO.propTypeName(prop.propertyType),
-        enabled: !!prop.enabled
+        propertyType: AEMCP_STUDIO.propTypeName(type)
     };
-    if (!isProp) {
-        out.numProperties = prop.numProperties;
+    /* Some plug-ins expose a control but throw on individual metadata getters. */
+    try { out.enabled = !!prop.enabled; } catch (eEnabled) { out.enabled = null; }
+    if (type !== PropertyType.PROPERTY) {
+        try { out.numProperties = prop.numProperties; } catch (eCount) {}
         return out;
     }
 
-    out.valueType = AEMCP_STUDIO.propValueTypeName(prop.propertyValueType);
-    out.canSetValue = AEMCP_STUDIO.isWritableProp(prop);
-    out.canVaryOverTime = !!prop.canVaryOverTime;
-    out.isTimeVarying = !!prop.isTimeVarying;
-    out.numKeys = prop.numKeys || 0;
-    out.canSetExpression = !!prop.canSetExpression;
+    try {
+        out.valueType = AEMCP_STUDIO.propValueTypeName(prop.propertyValueType);
+        out.canSetValue = AEMCP_STUDIO.isWritableProp(prop);
+    } catch (eType) {
+        out.metadataError = String((eType && eType.message) || eType);
+    }
+    try { out.canVaryOverTime = !!prop.canVaryOverTime; } catch (eVary) {}
+    try { out.isTimeVarying = !!prop.isTimeVarying; } catch (eTime) {}
+    try { out.numKeys = prop.numKeys || 0; } catch (eKeys) {}
+    try { out.canSetExpression = !!prop.canSetExpression; } catch (eCanExpr) {}
 
-    if (prop.hasMin) { try { out.minValue = prop.minValue; } catch (eMin) {} }
-    if (prop.hasMax) { try { out.maxValue = prop.maxValue; } catch (eMax) {} }
+    try { if (prop.hasMin) out.minValue = prop.minValue; } catch (eMin) {}
+    try { if (prop.hasMax) out.maxValue = prop.maxValue; } catch (eMax) {}
 
-    if (prop.canSetExpression) {
-        out.expressionEnabled = !!prop.expressionEnabled;
-        out.expression = prop.expression || "";
-        if (prop.expressionError) out.expressionError = prop.expressionError;
+    /* A failed write needs the target and constraints, not expression source or a fresh value read. */
+    if (basicOnly) return out;
+    if (out.canSetExpression) {
+        try {
+            out.expressionEnabled = !!prop.expressionEnabled;
+            out.expression = prop.expression || "";
+            if (prop.expressionError) out.expressionError = prop.expressionError;
+        } catch (eExpr) {}
     }
 
     /* AE 26.0+ dropdown parameters & display text */
@@ -449,11 +482,11 @@ AEMCP_STUDIO.serializePropMeta = function (prop, includeValue) {
         }
     } catch (eVt) {}
 
-    if (includeValue !== false && prop.propertyValueType !== PropertyValueType.NO_VALUE) {
+    if (includeValue !== false && out.valueType && out.valueType !== "NO_VALUE") {
         try {
             out.value = AEMCP_STUDIO.safeValue(prop.value);
         } catch (eVal) {
-            out.valueError = String(eVal.message || eVal);
+            out.valueError = String((eVal && eVal.message) || eVal);
         }
     }
     return out;
@@ -501,21 +534,32 @@ AEMCP_STUDIO.evalUserCode = function (code) {
     }
 
     var header = "var project=ctx.project,comp=ctx.comp,findComp=ctx.findComp,findLayer=ctx.findLayer,resolveProp=ctx.resolveProp,log=ctx.log;\n";
-    var LINE_OFFSET = 2; /* Line 1: function anonymous(ctx) { | Line 2: header */
+    function evalFailure(err, phase) {
+        // AE can report the invoking .jsx file even for an error in the dynamic body.
+        // A helper's own source must never be indexed into the caller's code.
+        var source = err && err.source ? String(err.source) : "";
+        var file = err && err.fileName ? String(err.fileName) : "";
+        var ownSource = source ? /^function anonymous\(ctx\)/.test(source) &&
+            source.indexOf(header.substring(0, header.length - 1)) !== -1 : (!file || /^[0-9]+$/.test(file));
+        var lines = String(code).split(/\r\n|\r|\n/);
+        var line = Number(err && err.line) - 2; // anonymous function declaration + injected header
+        var mapped = ownSource && line >= 1 && line <= lines.length && line === Math.floor(line);
+        return {
+            name: err && err.name ? String(err.name) : "Error",
+            message: err && err.message ? String(err.message) : String(err),
+            phase: phase,
+            hint: phase === "syntax" ? "Body did not run. Check ES3 syntax (var and function)." :
+                "Changes may already exist. Inspect the affected objects before retrying.",
+            line: mapped ? line : null,
+            _sourceLine: mapped ? lines[line - 1] : null,
+            fileName: ownSource ? null : file
+        };
+    }
     var fn;
     try {
         fn = new Function("ctx", header + String(code));
     } catch (syntaxErr) {
-        var sLine = (syntaxErr && syntaxErr.line) ? Number(syntaxErr.line) : null;
-        if (sLine !== null) {
-            var codeLines = String(code).split(/\r?\n/);
-            var adj = sLine - LINE_OFFSET;
-            if (adj >= 1 && adj <= codeLines.length) {
-                syntaxErr.line = adj;
-                syntaxErr._sourceLine = codeLines[adj - 1];
-            }
-        }
-        throw syntaxErr;
+        throw evalFailure(syntaxErr, "syntax");
     }
 
     try {
@@ -525,17 +569,6 @@ AEMCP_STUDIO.evalUserCode = function (code) {
             logs: logs
         };
     } catch (runErr) {
-        var rLine = (runErr && runErr.line) ? Number(runErr.line) : null;
-        if (rLine !== null) {
-            var rLines = String(code).split(/\r?\n/);
-            var rAdj = rLine - LINE_OFFSET;
-            if (rAdj >= 1 && rAdj <= rLines.length) {
-                runErr.line = rAdj;
-                runErr._sourceLine = rLines[rAdj - 1];
-            } else if (rLine >= 1 && rLine <= rLines.length) {
-                runErr._sourceLine = rLines[rLine - 1];
-            }
-        }
-        throw runErr;
+        throw evalFailure(runErr, "runtime");
     }
 };

@@ -99,6 +99,9 @@ test("switching separation off restores the original vector response in 2D and 3
     const { leader, run, layer } = setup(threeD);
     assert.ok(run("position").data.axes);
     leader.dimensionsSeparated = false;
+    assert.match(run("xPosition").error.message, /combined 'position'/);
+    assert.match(run("yPosition").error.message, /combined 'position'/);
+    if (threeD) assert.match(run("zPosition").error.message, /combined 'position'/);
     assert.deepEqual(run("position").data, {
       property: "位置", matchName: "ADBE Position", numKeys: 0, keys: []
     });

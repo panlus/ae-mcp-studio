@@ -4,6 +4,12 @@
 
 The main branch still reports `0.3.2`. The changes below apply to source checkouts updated after the `v0.3.2` tag.
 
+### Position, effect parameters and script diagnostics · 2026-12-25
+
+- `ae_keyframe(get)` reads separated Position by axis, preserving independent times, interpolation and available easing. A keyless axis reports its current value. Combined Position keeps the original response.
+- `ae_effect(list)` isolates unreadable controls. Failed edits identify the requested key and offer a verified correction when possible. A setter exception in `ae_property(set)` or `ae_effect(set)` marks the outcome as unknown and stops later batch steps.
+- Property errors identify the target and failed segment. The panel distinguishes effect parameter failures from custom JSX syntax and runtime errors, showing the user line when available.
+
 ### Connection diagnostics and project changes · 2026-12-25
 
 - `ae_status` distinguishes panel reachability from a fresh AE project read. A busy panel, modal dialog or failed host query leaves the project unconfirmed. The bilingual panel shows the last project and active composition read.

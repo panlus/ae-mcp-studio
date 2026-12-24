@@ -10,7 +10,9 @@ export function panelFixture({ start = false } = {}) {
   let time = 0, serial = 0, handler;
   const timers = new Map(), files = new Map(), callbacks = [], fileEvents = [];
   const elements = new Map();
-  const element = () => ({ handlers: {}, addEventListener(name, fn) { this.handlers[name] = fn; }, appendChild() {}, classList: { add() {}, remove() {} } });
+  const element = () => ({ handlers: {}, addEventListener(name, fn) { this.handlers[name] = fn; },
+    children: [], set innerHTML(value) { if (!value) this.children = []; }, appendChild(child) { this.children.push(child); },
+    classList: { add() {}, remove() {} } });
   const fakeFs = {
     realpathSync: p => p,
     writeFileSync(p, data) { files.set(p, String(data)); fileEvents.push(["write", p]); },

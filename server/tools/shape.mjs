@@ -42,7 +42,7 @@ export function registerShapeTool(server, bridge) {
           "zig_zag"
         ]).optional(),
         operatorIndex: z.number().int().positive().optional(),
-        params: z.record(z.string(), z.unknown()).optional(),
+        params: z.record(z.string(), z.unknown()).optional().describe("Exact child matchNames or names. For stroke width use 'ADBE Vector Stroke Width' (not width or strokeWidth)."),
         moveTo: z.number().int().positive().optional(),
         centerAnchor: z.boolean().optional().describe("Auto-center each exploded layer's anchor point to its geometry bounds (default true)."),
         keepOriginal: z.enum(["hide", "guide", "keep", "delete"]).optional().describe("What to do with original layer after explode_groups (default 'hide')."),

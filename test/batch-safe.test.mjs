@@ -60,6 +60,32 @@ test("AC-016 failed effect parameter counts once, preserves writes and obeys sto
   }
 });
 
+test("a thrown setter stops the batch, while completed writes survive failed readback", () => {
+  for (const op of ["effect_set", "property_set"]) {
+    for (const stage of ["write", "readback"]) {
+      const f = fixture();
+      f.studio.resolveProperty = () => f.amount;
+      const args = op === "effect_set" ? { layer: 1, effect: 1, params: { amount: 42 } } :
+        { layer: 1, property: "amount", value: 42 };
+      f.amount.setValue = function (value) {
+        this.value = value;
+        if (stage === "write") throw Error("host exception");
+        Object.defineProperty(this, "name", { get() { throw Error("stale handle"); } });
+      };
+      const result = f.run("batch_run", { steps: [{ op, args }, rename], onError: "continue" }).data;
+      assert.equal(f.amount.value, 42);
+      assert.equal(result.status, stage === "write" ? "unknown" : "partial");
+      assert.equal(result.skipped, stage === "write" ? 1 : 0);
+      if (op === "effect_set") {
+        assert.equal(result.results[0].data.results[0].phase, stage);
+        assert.deepEqual(result.results[0].data.written, stage === "write" ? [] : ["params.amount"]);
+      } else {
+        assert.equal(result.results[0].details.status, result.status);
+      }
+    }
+  }
+});
+
 test("AC-016 distinguishes thrown failures, skipped operations, and uncertain recovery", () => {
   const f = fixture();
   for (const op of ["unknown", "toString", "batch_run"]) {

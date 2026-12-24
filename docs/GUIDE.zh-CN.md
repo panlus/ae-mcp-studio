@@ -145,6 +145,16 @@ cd ae-mcp-studio
 - 批处理中有一步失败时，先看哪些步骤已经完成。若提示恢复不完整，先在 AE 核对受影响的属性。已完成的其他步骤可能保留，重试前先确认图层、形状或效果是否已创建。保存、快照、恢复、抽帧和重启请单独执行。
 - 恢复时，让 AI 列出快照并选中具体一份。工具会打开独立工作副本。当前工程有未保存的改动时，先保存。未命名的工程请先指定一个新文件名。如果曾手动打开快照原件，先另存到快照目录外的新文件，再继续编辑。
 
+#### 检查位置和效果参数
+
+以下适用于含分轴读取改进的源码版。
+
+- **位置**　用 `ae_keyframe(action="get", property="position")` 查询指定图层。未分离时读 `keys`。分离时分别看 `axes.x`、`axes.y` 和三维图层的 `axes.z`。各轴的时间可以不同。某轴无键时看 `currentValue`，有表达式时它只代表当前时刻。若出现 `partial: true`，检查对应轴的 `error`。
+- **不透明度和描边**　图层不透明度用 `opacity` 或 `ADBE Transform Group.ADBE Opacity`。在 `ae_shape` 的描边参数中用 `ADBE Vector Stroke Width`。`strokeWidth` 属于 `ae_layer` 创建形状的入口。
+- **效果**　先用 `ae_effect(list)` 读实例的名称、`matchName`、类型、启用状态、可用范围与已有动画。Ramp 起点的参数表可写成 `{"ADBE Ramp-0001":[960,520]}`。键名本身多带引号时，工具会在核实后给出 `suggestedKey`，由调用方确认后修改。
+- **部分写入**　遇到 `EFFECT_SET_FAILED` 先看 `written` 和 `results`。`phase: "lookup"` 表示未进入写入，`"write"` 表示写入时出错、结果待确认，`"readback"` 表示写入已返回、后续读取失败。若状态为 `unknown`，批处理会停止，先读回现场再决定下一步。
+- **自定义 JSX**　面板会显示可定位的用户代码行号。语法错误表示脚本体尚未运行，按 ES3 语法修正。运行时错误或超时后先检查已有改动，避免重复建层。辅助函数内部报错时可能没有对应的用户代码行。
+
 ### 3.2 让 AI 帮你做一条节奏快剪（示例提示词）
 
 > 「先分析 `music.wav` 的节拍（`ae_audio analyze_beats`），然后在 `MAIN` 合成里按每 2 拍一个镜头做大字快剪，中英双语，主色紫色。做完给我出一张 24 格联系表，并验证表达式。」
@@ -163,7 +173,7 @@ cd ae-mcp-studio
 
 ## 4. 第三方插件须知（重要）
 
-- **Deep Glow、BCC、Sapphire、Trapcode** 在测试环境中可用。添加或在 AE 界面中渲染第三方效果时，工具会临时允许显示对话框。
+- **第三方效果**　添加或在 AE 界面中渲染第三方效果时，工具会临时允许显示对话框。插件专用窗口中的控件未必有可写的脚本属性。此前在图形界面中使用过 Sapphire，另一次 AE 2027 无界面测试在添加 `S_Glow` 时进程异常退出，原因待查。
 - **Red Giant Universe** 在测试机上曾导致 AE 界面无响应。`ae_effect add` 默认拒绝添加名单内的效果（`GUI_HAZARD_EFFECT`）。`ae_render_visual` 检测到启用的名单内效果时，默认改用 `aerender` 和 FFmpeg 在独立进程里出帧。请先将最新改动保存到磁盘。
 - 可以在 `%APPDATA%\ae-mcp-studio\config.json` 或 macOS 的 `~/Library/Application Support/ae-mcp-studio/config.json` 中调整名单。
 

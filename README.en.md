@@ -13,6 +13,8 @@ An MCP server + CEP panel for professional motion design: build comps, animate, 
 
 **Version scope**　The `main` branch still reports 0.3.2. The Windows x64 installer, panel setup shortcuts and update notices are [unreleased changes on main](CHANGELOG.md#unreleased). The original `v0.3.2` tag has no update notices. Check manually for the first upgrade.
 
+On the current source branch, `ae_keyframe(get)` returns separate timelines and static values for separated Position. List the effect instance before editing it. Check [property paths and error details](docs/PROPERTY-PATHS.md#reading-and-editing-properties) before retrying.
+
 Tests on Windows 11 with AE 2027 (`27.0x78`) covered property lookup, keyframes, the panel’s permission indicator and contact sheets. AE 2024 (`24.2.1`) has been used in a project. The macOS scripts still need testing on hardware.
 
 [Chinese user guide](docs/GUIDE.zh-CN.md) · [AI-assisted setup and updates in Chinese](docs/AGENT-SETUP.md) · [Property paths](docs/PROPERTY-PATHS.md) · [MIT license](LICENSE)

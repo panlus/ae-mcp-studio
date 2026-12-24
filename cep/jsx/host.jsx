@@ -173,6 +173,9 @@ function AEMCP_STUDIO_runFile(reqPath) {
             errObj.code = err.code;
             errObj.details = err.details;
             if (req && req.op === "project_open") errObj.details.openAttempted = false;
+        } else if (req && req.op === "__eval" && err && err.phase) {
+            errObj.phase = err.phase;
+            errObj.hint = err.hint;
         } else if (req && req.op !== "__eval" && err && err.details) errObj.details = err.details;
         return JSON.stringify({
             ok: false,

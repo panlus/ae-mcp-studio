@@ -137,6 +137,13 @@
       pending_host: "Panel connected, project unconfirmed. Wait for operations to finish and retry ae_status.",
       changed_project: "Check the new project, then reload JSX or rescan the composition before editing.",
       untitled: "Untitled",
+      jsxSyntax: "JSX syntax error",
+      jsxRuntime: "JSX runtime error",
+      jsxLine: "line {n}",
+      jsxFix: "Body did not run. Check ES3 syntax (var / function).",
+      inspectChanges: "Read back changes before retrying.",
+      fxParam: "Effect parameter failed",
+      fxPartial: "Some changes were written. Check written/results first.",
       open_comp: "Open a composition",
       permission_off: "PERMISSION OFF",
       last_read: "Last read",
@@ -241,6 +248,13 @@
       pending_host: "面板已连接，工程待确认。请等待操作结束后重试 ae_status。",
       changed_project: "工程已切换或待确认。请核对工程，重载 JSX 或重新扫描合成后再操作。",
       untitled: "未保存工程",
+      jsxSyntax: "JSX 语法错误",
+      jsxRuntime: "JSX 运行时错误",
+      jsxLine: "第 {n} 行",
+      jsxFix: "脚本尚未执行，请检查 ES3 语法（var / function）。",
+      inspectChanges: "请先回读现场，再决定是否重试。",
+      fxParam: "效果参数写入失败",
+      fxPartial: "已部分写入，请先核对 written 和 results。",
       open_comp: "请打开合成",
       permission_off: "权限关闭",
       last_read: "上次读取",
@@ -604,6 +618,22 @@
     invoke(true);
   }
 
+  function describeFailure(op, failure) {
+    var msg = failure && failure.message || "Host operation failed";
+    if (!failure) return msg;
+    if (op === "__eval" && (failure.phase === "syntax" || failure.phase === "runtime")) {
+      var syntax = failure.phase === "syntax";
+      var line = failure.line ? " " + t("jsxLine", { n: failure.line }) : "";
+      return t(syntax ? "jsxSyntax" : "jsxRuntime") + line + " · " + msg +
+        " · " + t(syntax ? "jsxFix" : "inspectChanges");
+    }
+    if (failure.code === "EFFECT_SET_FAILED") {
+      return t("fxParam") + " · " + msg + " · " +
+        t(failure.status === "partial" ? "fxPartial" : "inspectChanges");
+    }
+    return msg;
+  }
+
   function pumpQueue() {
     if (activeCall || queue.length === 0) {
       updateUI();
@@ -646,7 +676,7 @@
       panelTarget = null;
       if (activeCall && activeCall.id === jobId) activeCall.timedOut = true;
       var err = new Error("ExtendScript timeout after " + job.timeoutMs + "ms (op=" + job.reqObj.op + "). AE may still be running; the queue waits for its callback.");
-      addLog("TIMEOUT " + describeJob(), "warn");
+      addLog("TIMEOUT " + describeJob() + " · " + t("inspectChanges"), "warn");
       job.reject(err);
       // Neither timeout nor reset can stop an evalScript already sent to AE.
     }, job.timeoutMs);
@@ -683,14 +713,14 @@
         panelTarget = null;
       }
       if (err) {
-        addLog("ERR " + describeJob(data) + " · " + err.message, "err");
+        addLog("ERR " + describeJob(data) + " · " + err.message + " · " + t("inspectChanges"), "err");
         job.reject(err);
       } else if (data && (data.ok === false || (data.data && data.data.ok === false))) {
         var failure = data.ok === false ? data.error : data.data;
         if (failure && failure.code === "PROJECT_UNCONFIRMED" && job.reqObj.expectedProject === undefined) {
           failure.message = "Update the MCP server and restart your AI client, then run ae_status. 请更新服务并重启 AI 客户端，再核对工程。";
         }
-        var msg = (failure && failure.message) ? failure.message : "Host operation failed";
+        var msg = describeFailure(job.reqObj.op, failure);
         addLog("FAIL " + describeJob(data) + " · " + msg, "warn");
         job.resolve(data);
       } else {

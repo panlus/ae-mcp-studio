@@ -45,3 +45,23 @@ test('property contract: reject invalid paths and retain host error context', ()
   assert.throws(()=>s.resolveProperty({property(k){if(typeof k==='number')throw Error('host index failure');return null;}, numProperties:1}, ['name']), /host index failure/);
   assert.throws(()=>s.resolveProperty(root,['ADBE Effect Parade','Blur.v2','Radius','child']), /path broke/);
 });
+
+test('opacity and stroke suggestions follow real children without redirecting writes', () => {
+  const opacity = leaf('不透明度', 'ADBE Opacity');
+  const layer = group('背景', 'ADBE AV Layer', [group('变换', 'ADBE Transform Group', [opacity])]);
+  assert.equal(s.resolveProperty(layer, 'opacity'), opacity);
+  assert.equal(s.resolveProperty(layer, 'ADBE Transform Group.ADBE Opacity'), opacity);
+  assert.throws(() => s.resolveProperty(layer, 'ADBE Opacity'), /背景.*opacity.*ADBE Transform Group.ADBE Opacity/);
+  assert.throws(() => s.resolveProperty(root, 'ADBE Opacity'), e => !e.message.includes('Use \'opacity\''));
+  const widths = [];
+  const width = { ...leaf('描边宽度', 'ADBE Vector Stroke Width'), propertyType: 1, setValue: v => widths.push(v) };
+  const stroke = group('描边', 'ADBE Vector Graphic - Stroke', [width]);
+  const { studio, context } = loadHost();
+  context.PropertyType = { PROPERTY: 1 };
+  for (const k of ['width', 'strokeWidth']) {
+    assert.throws(() => studio.applyParamMap(stroke, { [k]: 12 }), /描边.*ADBE Vector Stroke Width/);
+  }
+  assert.deepEqual(widths, []);
+  studio.applyParamMap(stroke, { 'ADBE Vector Stroke Width': 12 });
+  assert.deepEqual(widths, [12]);
+});

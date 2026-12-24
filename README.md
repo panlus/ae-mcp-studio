@@ -14,6 +14,8 @@
 
 **版本范围**　`main` 仍显示 0.3.2，Windows x64 安装程序和面板接入、更新提醒均为[主分支未发布功能](CHANGELOG.md#unreleased)。`v0.3.2` 原标签没有自动提醒，首次升级需手动查看更新。
 
+源码版查询分离后的「位置」会按轴返回关键帧和静态值。调整效果前先让 AI 列出当前实例的参数。写入失败时可查看[属性和脚本错误的处理方法](docs/GUIDE.zh-CN.md#检查位置和效果参数)。
+
 Windows 11 上的 AE 2027（`27.0x78`）已实测属性寻址、关键帧、面板权限提示和联系表。AE 2024（`24.2.1`）有项目试用记录。macOS 脚本尚待真机验证。
 
 [中文使用指南](docs/GUIDE.zh-CN.md) · [让 AI 帮你安装或更新](docs/AGENT-SETUP.md) · [属性路径契约](docs/PROPERTY-PATHS.md) · [MIT 许可](LICENSE)
