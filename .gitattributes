@@ -1,1 +1,9 @@
 /cep/lib/CSInterface.js export-ignore
+
+# Keep checked-out source and documentation stable across Windows and macOS.
+.gitattributes text eol=lf
+*.js text eol=lf
+*.jsx text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.md text eol=lf
