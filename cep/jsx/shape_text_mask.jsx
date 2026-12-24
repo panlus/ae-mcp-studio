@@ -111,12 +111,15 @@ AEMCP_STUDIO.registerOp("shape_add_group", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
     var container = AEMCP_STUDIO.resolveShapeContainer(lyr, args.group);
-    var grp = container.addProperty("ADBE Vector Group");
-    if (args.name) grp.name = String(args.name);
-    if (args.transform && typeof args.transform === "object") {
-        AEMCP_STUDIO.applyParamMap(grp.property("ADBE Vector Transform Group"), args.transform);
-    }
-    return { index: grp.propertyIndex, name: grp.name, matchName: grp.matchName };
+    return AEMCP_STUDIO.withNewItem(function () {
+        return container.addProperty("ADBE Vector Group");
+    }, function (grp) {
+        if (args.name) grp.name = String(args.name);
+        if (args.transform && typeof args.transform === "object") {
+            AEMCP_STUDIO.applyParamMap(grp.property("ADBE Vector Transform Group"), args.transform);
+        }
+        return { index: grp.propertyIndex, name: grp.name, matchName: grp.matchName };
+    });
 }, false);
 
 AEMCP_STUDIO.buildShapeObj = function (spec) {
@@ -155,6 +158,28 @@ AEMCP_STUDIO.buildShapeObj = function (spec) {
     throw new Error("Invalid shape specification");
 };
 
+AEMCP_STUDIO.addShapeItem = function (container, matchName, args, shape) {
+    var target = args.moveTo;
+    if (target !== undefined && target !== null &&
+            (typeof target !== "number" || Math.floor(target) !== target || target < 1 || target > container.numProperties + 1)) {
+        throw new Error("Shape moveTo index out of range");
+    }
+    return AEMCP_STUDIO.withNewItem(function () {
+        return container.addProperty(matchName);
+    }, function (item) {
+        if (args.name) item.name = String(args.name);
+        if (shape) item.property("ADBE Vector Shape").setValue(shape);
+        var applied = AEMCP_STUDIO.applyParamMap(item, args.params);
+        var result = { index: item.propertyIndex, name: item.name, matchName: item.matchName, appliedParams: applied };
+        // AE may invalidate indexed property references after a move.
+        if (target !== undefined && target !== null && target !== result.index) {
+            item.moveTo(target);
+            result.index = target;
+        }
+        return result;
+    });
+};
+
 AEMCP_STUDIO.registerOp("shape_add_element", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
@@ -164,19 +189,8 @@ AEMCP_STUDIO.registerOp("shape_add_element", function (args) {
     if (!container.canAddProperty(matchName)) {
         throw new Error("Cannot add shape element '" + matchName + "' to target container");
     }
-    var item = container.addProperty(matchName);
-    if (args.name) item.name = String(args.name);
-    if (elemKey === "path" && args.shape) {
-        item.property("ADBE Vector Shape").setValue(AEMCP_STUDIO.buildShapeObj(args.shape));
-    }
-    var applied = [];
-    if (args.params) {
-        applied = AEMCP_STUDIO.applyParamMap(item, args.params);
-    }
-    if (args.moveTo !== undefined && args.moveTo !== null) {
-        item.moveTo(Number(args.moveTo));
-    }
-    return { index: item.propertyIndex, name: item.name, matchName: item.matchName, appliedParams: applied };
+    var shape = elemKey === "path" && args.shape ? AEMCP_STUDIO.buildShapeObj(args.shape) : null;
+    return AEMCP_STUDIO.addShapeItem(container, matchName, args, shape);
 }, false);
 
 AEMCP_STUDIO.findShapePathProp = function (layer, groupRef, pathRef) {
@@ -236,16 +250,7 @@ AEMCP_STUDIO.registerOp("shape_operator_add", function (args) {
     if (!container.canAddProperty(matchName)) {
         throw new Error("Cannot add operator '" + matchName + "' to target container");
     }
-    var opProp = container.addProperty(matchName);
-    if (args.name) opProp.name = String(args.name);
-    var applied = [];
-    if (args.params) {
-        applied = AEMCP_STUDIO.applyParamMap(opProp, args.params);
-    }
-    if (args.moveTo !== undefined && args.moveTo !== null) {
-        opProp.moveTo(Number(args.moveTo));
-    }
-    return { index: opProp.propertyIndex, name: opProp.name, matchName: opProp.matchName, appliedParams: applied };
+    return AEMCP_STUDIO.addShapeItem(container, matchName, args);
 }, false);
 
 AEMCP_STUDIO.registerOp("shape_operator_set", function (args) {
@@ -522,52 +527,65 @@ AEMCP_STUDIO.registerOp("text_animator_add", function (args) {
     var animsGroup = lyr.property("ADBE Text Properties").property("ADBE Text Animators");
     if (!animsGroup) throw new Error("Layer '" + lyr.name + "' is not a TextLayer");
 
-    var an = animsGroup.addProperty("ADBE Text Animator");
-    if (args.name) an.name = String(args.name);
-
-    var propsGroup = an.property("ADBE Text Animator Properties");
-    var addedProps = [];
-    if (args.properties && typeof args.properties === "object") {
-        var keys = AEMCP_STUDIO.objKeys(args.properties);
-        var i, k, mn, ap;
-        for (i = 0; i < keys.length; i++) {
-            k = keys[i];
-            mn = AEMCP_STUDIO.TEXT_ANIM_PROPS[k] || k;
-            ap = propsGroup.addProperty(mn);
-            if (args.properties[k] !== undefined && args.properties[k] !== null) {
-                ap.setValue(args.properties[k]);
-            }
-            addedProps.push({ key: k, name: ap.name, matchName: ap.matchName });
-        }
-    }
-
     var selType = String(args.selectorType || "range").toLowerCase();
     var selMatch = AEMCP_STUDIO.TEXT_SELECTORS[selType];
-    if (!selMatch) {
+    if (typeof selMatch !== "string") {
         throw new Error("Unsupported selectorType '" + selType + "'. Use range, wiggly, or expression");
     }
 
-    var selsGroup = an.property("ADBE Text Selectors");
-    var selProp = null;
-    if (selType === "range" && selsGroup.numProperties >= 1 && args.replaceDefaultSelector !== false) {
-        selProp = selsGroup.property(1);
-    } else {
-        if (args.replaceDefaultSelector !== false) {
-            while (selsGroup.numProperties > 0) selsGroup.property(1).remove();
+    if (args.selectorParams !== undefined && (!args.selectorParams || typeof args.selectorParams !== "object" || AEMCP_STUDIO.isArray(args.selectorParams))) {
+        throw new Error("selectorParams must be a parameter map");
+    }
+    if (args.properties !== undefined && (!args.properties || typeof args.properties !== "object" || AEMCP_STUDIO.isArray(args.properties))) {
+        throw new Error("properties must be a parameter map");
+    }
+    return AEMCP_STUDIO.withNewItem(function () {
+        return animsGroup.addProperty("ADBE Text Animator");
+    }, function (an) {
+        if (args.name) an.name = String(args.name);
+
+        var propsGroup = an.property("ADBE Text Animator Properties");
+        var addedProps = [];
+        if (args.properties && typeof args.properties === "object") {
+            var keys = AEMCP_STUDIO.objKeys(args.properties);
+            var i, k, mn, ap;
+            for (i = 0; i < keys.length; i++) {
+                k = keys[i];
+                mn = AEMCP_STUDIO.TEXT_ANIM_PROPS[k] || k;
+                ap = propsGroup.addProperty(mn);
+                if (args.properties[k] !== undefined && args.properties[k] !== null) {
+                    ap.setValue(args.properties[k]);
+                }
+                addedProps.push({ key: k, name: ap.name, matchName: ap.matchName });
+            }
         }
-        selProp = selsGroup.addProperty(selMatch);
-    }
 
-    if (args.selectorParams) {
-        AEMCP_STUDIO.configureSelector(selProp, selType, args.selectorParams);
-    }
+        var selsGroup = an.property("ADBE Text Selectors");
+        var selProp = null;
+        if (selType === "range" && selsGroup.numProperties >= 1 && args.replaceDefaultSelector !== false) {
+            selProp = selsGroup.property(1);
+        } else {
+            if (args.replaceDefaultSelector !== false) {
+                while (selsGroup.numProperties > 0) selsGroup.property(1).remove();
+            }
+            selProp = selsGroup.addProperty(selMatch);
+        }
 
-    return {
-        animatorIndex: an.propertyIndex,
-        name: an.name,
-        selector: { index: selProp.propertyIndex, name: selProp.name, matchName: selProp.matchName, selectorType: selType },
-        properties: addedProps
-    };
+        if (args.selectorParams) {
+            AEMCP_STUDIO.configureSelector(selProp, selType, args.selectorParams);
+            if (selType === "expression" && args.selectorParams.expression !== undefined) {
+                var amount = selProp.property("ADBE Text Expressible Amount");
+                if (amount.expressionError) throw new Error("Selector expression failed: " + amount.expressionError);
+            }
+        }
+
+        return {
+            animatorIndex: an.propertyIndex,
+            name: an.name,
+            selector: { index: selProp.propertyIndex, name: selProp.name, matchName: selProp.matchName, selectorType: selType },
+            properties: addedProps
+        };
+    }, function () { return animsGroup.numProperties; });
 }, false);
 
 AEMCP_STUDIO.registerOp("text_selector_set", function (args) {
@@ -634,11 +652,7 @@ AEMCP_STUDIO.registerOp("mask_add", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
     var masks = lyr.property("ADBE Mask Parade");
-    var m = masks.addProperty("ADBE Mask Atom");
-    if (args.name) m.name = String(args.name);
-    if (args.mode) m.maskMode = AEMCP_STUDIO.parseMaskMode(args.mode);
-    if (args.inverted !== undefined) m.inverted = !!args.inverted;
-
+    if (!masks) throw new Error("Layer does not support masks");
     var w = (lyr.width && lyr.width > 0) ? lyr.width : comp.width;
     var h = (lyr.height && lyr.height > 0) ? lyr.height : comp.height;
     var shapeSpec = args.shape;
@@ -647,15 +661,24 @@ AEMCP_STUDIO.registerOp("mask_add", function (args) {
     } else if (shapeSpec === "ellipse") {
         shapeSpec = { preset: "ellipse", center: [w * 0.5, h * 0.5], size: [w, h] };
     }
-    m.property("ADBE Mask Shape").setValue(AEMCP_STUDIO.buildShapeObj(shapeSpec));
-    if (args.feather !== undefined) {
-        var fv = AEMCP_STUDIO.isArray(args.feather) ? args.feather : [Number(args.feather), Number(args.feather)];
-        m.property("ADBE Mask Feather").setValue(fv);
-    }
-    if (args.opacity !== undefined) m.property("ADBE Mask Opacity").setValue(Number(args.opacity));
-    if (args.expansion !== undefined) m.property("ADBE Mask Offset").setValue(Number(args.expansion));
+    var shape = AEMCP_STUDIO.maskPathValue(shapeSpec);
+    return AEMCP_STUDIO.withNewItem(function () {
+        return masks.addProperty("ADBE Mask Atom");
+    }, function (m) {
+        if (args.name) m.name = String(args.name);
+        if (args.mode) m.maskMode = AEMCP_STUDIO.parseMaskMode(args.mode);
+        if (args.inverted !== undefined) m.inverted = !!args.inverted;
 
-    return { index: m.propertyIndex, name: m.name };
+        m.property("ADBE Mask Shape").setValue(shape);
+        if (args.feather !== undefined) {
+            var fv = AEMCP_STUDIO.isArray(args.feather) ? args.feather : [Number(args.feather), Number(args.feather)];
+            m.property("ADBE Mask Feather").setValue(fv);
+        }
+        if (args.opacity !== undefined) m.property("ADBE Mask Opacity").setValue(Number(args.opacity));
+        if (args.expansion !== undefined) m.property("ADBE Mask Offset").setValue(Number(args.expansion));
+
+        return { index: m.propertyIndex, name: m.name };
+    }, function () { return masks.numProperties; });
 }, false);
 
 AEMCP_STUDIO.registerOp("mask_set", function (args) {
@@ -706,9 +729,42 @@ AEMCP_STUDIO.registerOp("mask_path_set", function (args) {
     return { mask: m.name, vertexCount: sh.vertices.length, closed: !!sh.closed };
 }, false);
 
+AEMCP_STUDIO.maskPathValue = function (spec) {
+    var array = AEMCP_STUDIO.isArray;
+    function point(v) {
+        if (!array(v) || v.length !== 2 || !AEMCP_STUDIO.validNumber(v[0]) || !AEMCP_STUDIO.validNumber(v[1])) {
+            throw new Error("Mask coordinates must be finite [x, y] pairs");
+        }
+    }
+    if (spec.preset === "rect" || spec.preset === "ellipse") {
+        if (spec.center !== undefined) point(spec.center);
+        if (spec.size !== undefined) point(spec.size);
+    } else {
+        var vertices = array(spec) ? spec : spec.vertices;
+        if (!array(vertices) || vertices.length < 2) throw new Error("Mask path requires at least two vertices");
+        if (spec.closed !== undefined && typeof spec.closed !== "boolean") throw new Error("Invalid mask closed flag");
+        var lists = [vertices, spec.inTangents, spec.outTangents], i, j;
+        for (i = 0; i < lists.length; i++) {
+            if (lists[i] === undefined) continue;
+            if (!array(lists[i]) || lists[i].length !== vertices.length) throw new Error("Mask tangent count must match vertices");
+            for (j = 0; j < lists[i].length; j++) point(lists[i][j]);
+        }
+    }
+    return AEMCP_STUDIO.buildShapeObj(spec);
+};
+
 AEMCP_STUDIO.registerOp("mask_keyframes", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var keys = AEMCP_STUDIO.sortedKeys(args.keys, args.clearExisting);
+    if (!args.mask) throw new Error("Specify mask index or name before writing keyframes");
+    if (typeof args.mask === "string" && !/^#[0-9]+$/.test(args.mask)) {
+        var masks = lyr.property("ADBE Mask Parade"), count = 0, n;
+        for (n = 1; masks && n <= masks.numProperties; n++) {
+            if (masks.property(n).name === args.mask) count++;
+        }
+        if (count !== 1) throw new Error("Specify a unique mask name or 1-based index");
+    }
     var m = AEMCP_STUDIO.findMaskOnLayer(lyr, args.mask);
     var pKey = String(args.property || "path").toLowerCase();
     var prop;
@@ -717,23 +773,31 @@ AEMCP_STUDIO.registerOp("mask_keyframes", function (args) {
     else if (pKey === "opacity") prop = m.property("ADBE Mask Opacity");
     else if (pKey === "expansion") prop = m.property("ADBE Mask Offset");
     else throw new Error("Unknown mask property: " + pKey);
+    if (m.locked || !prop || !prop.canVaryOverTime) throw new Error("Mask property cannot be keyframed: " + pKey);
+    if (prop.numKeys && args.clearExisting === undefined) throw new Error("Mask already animated. Specify clearExisting: true to replace or false to merge");
 
-    if (args.clearExisting !== false) {
-        while (prop.numKeys > 0) prop.removeKey(1);
-    }
-    var i, item, val, k;
-    for (i = 0; i < args.keys.length; i++) {
-        item = args.keys[i];
+    var i, val, number = AEMCP_STUDIO.validNumber;
+    for (i = 0; i < keys.length; i++) {
+        val = keys[i].v;
         if (pKey === "path") {
-            val = AEMCP_STUDIO.buildShapeObj(item.v);
-        } else if (pKey === "feather" && !AEMCP_STUDIO.isArray(item.v)) {
-            val = [Number(item.v), Number(item.v)];
+            val = AEMCP_STUDIO.maskPathValue(val);
+        } else if (pKey === "feather") {
+            if (number(val)) val = [val, val];
+            if (!AEMCP_STUDIO.isArray(val) || val.length !== 2 || !number(val[0]) || !number(val[1]) || val[0] < 0 || val[1] < 0) {
+                throw new Error("Mask feather expects a nonnegative number or [x, y]");
+            }
+            AEMCP_STUDIO.checkKeyRange(prop, val[0]);
+            AEMCP_STUDIO.checkKeyRange(prop, val[1], 1);
         } else {
-            val = item.v;
+            if (!number(val)) throw new Error("Expected finite number for mask " + pKey);
+            if (pKey === "opacity" && (val < 0 || val > 100)) throw new Error("Mask opacity must be 0..100");
+            AEMCP_STUDIO.checkKeyRange(prop, val);
         }
-        k = prop.addKey(Number(item.t));
-        prop.setValueAtKey(k, val);
+        keys[i] = { t: keys[i].t, v: val };
     }
+    AEMCP_STUDIO.protectTracks([prop], function () {
+        AEMCP_STUDIO.writeKeyValues(prop, keys, args.clearExisting === true);
+    });
     return { mask: m.name, property: pKey, numKeys: prop.numKeys };
 }, false);
 

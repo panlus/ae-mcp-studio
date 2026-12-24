@@ -35,7 +35,7 @@ import { registerPresetTool } from "./tools/preset.mjs";
 export const STUDIO_INSTRUCTIONS = [
   "You are operating After Effects through AE MCP Studio (ae-mcp-studio v0.3.2).",
   "1. Editability first: NEVER bake dense per-frame keyframes unless explicitly requested; use ae_keyframe with Cubic-Bezier curves/presets or clean expressions, and organize/color-label layers cleanly.",
-  "2. Inspect before mutating: call ae_status, ae_comp(info), ae_shape(inspect), or ae_effect(list/probe_enum) before guessing matchNames or plugin enum values. Bound large reads first.",
+  "2. Inspect before mutating: call ae_status, ae_comp(info), ae_shape(inspect), or ae_effect(list/probe_enum) before guessing matchNames or plugin enum values. Bound large reads first. After uncertain or partial writes, inspect the target and retry only unfinished steps. Check the stack before adding another effect or shape. A name alone does not identify a new object.",
   "3. Stateless stable addressing: always pass explicit 'comp' and '@id:<layerId>' across calls; never assume the user kept the active comp or layer indices unchanged.",
   "4. Hybrid 3D Renderer Precomp: NEVER degrade an entire Classic 3D master comp to Cinema 4D just for localized extruded text/shapes; isolate extruded geometry into a child precomp with ae_3d(action='hybrid_precomp') (Collapse Transformations OFF + world-space camera sync).",
   "5. Modal dialog safety: if any tool fails with code BLOCKED_BY_DIALOG, STOP mutating calls, report the dialog title/text (or inspect/dismiss with ae_dialog), and recover cleanly.",

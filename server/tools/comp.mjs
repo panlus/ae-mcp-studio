@@ -18,7 +18,7 @@ export function registerCompTool(server, bridge) {
         width: z.number().int().positive().optional(),
         height: z.number().int().positive().optional(),
         pixelAspect: z.number().positive().optional(),
-        frameRate: z.number().positive().optional(),
+        frameRate: z.number().positive().optional().describe("For modify, 1–999 fps. Read back frame rate and work area after changes."),
         duration: z.number().positive().optional(),
         bgColor: z.array(z.number().min(0).max(1)).length(3).optional(),
         motionBlur: z.boolean().optional(),

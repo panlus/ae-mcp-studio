@@ -58,6 +58,21 @@ AEMCP_STUDIO.registerOp("effect_list", function (args) {
     };
 }, true);
 
+AEMCP_STUDIO.guardEffectCreation = function (match, allow) {
+    if (AEMCP_STUDIO.isGuiHazardEffect(match) && allow !== true) {
+        throw new Error("GUI_HAZARD_EFFECT: '" + match + "' may hang After Effects in the GUI. " +
+            "Use a headless workflow. See docs/GUIDE.zh-CN.md.");
+    }
+};
+
+AEMCP_STUDIO.addConfiguredEffect = function (parade, match, configure) {
+    return AEMCP_STUDIO.withNewItem(function () {
+        if (AEMCP_STUDIO.isBuiltinEffect(match)) return parade.addProperty(match);
+        /* Third-party effects may need to show licensing UI when added. */
+        return AEMCP_STUDIO.withDialogsUnsuppressed(function () { return parade.addProperty(match); });
+    }, configure, function () { return parade.numProperties; });
+};
+
 AEMCP_STUDIO.registerOp("effect_add", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var layer = AEMCP_STUDIO.findLayer(comp, args.layer);
@@ -66,44 +81,51 @@ AEMCP_STUDIO.registerOp("effect_add", function (args) {
     }
     var parade = layer.property("ADBE Effect Parade");
     if (!parade) throw new Error("Layer does not have an Effect Parade");
-    if (!parade.canAddProperty(String(args.effect))) {
+    var effRef = String(args.effect);
+    AEMCP_STUDIO.guardEffectCreation(effRef, args.allowHazard);
+    if (!parade.canAddProperty(effRef)) {
         throw new Error("Cannot add effect '" + args.effect + "' to layer '" + layer.name + "'");
     }
-    var effRef = String(args.effect);
-    if (AEMCP_STUDIO.isGuiHazardEffect(effRef) && args.allowHazard !== true) {
-        throw new Error("GUI_HAZARD_EFFECT: '" + effRef + "' (Red Giant Universe) hung After Effects when added or rendered in the GUI on this machine. " +
-            "Apply it headless instead (close AE, run AfterFX.com -noui -r <script.jsx>, see docs/handoff/2026-12-01-third-party-render-hang.md), or pass allowHazard:true at your own risk.");
-    }
-    var fx;
-    if (AEMCP_STUDIO.isBuiltinEffect(effRef)) {
-        fx = parade.addProperty(effRef);
-    } else {
-        /* third-party (or display-name) effects may run licensing UI on add: never under suppressed dialogs */
-        fx = AEMCP_STUDIO.withDialogsUnsuppressed(function () { return parade.addProperty(effRef); });
-    }
-    if (args.name) fx.name = String(args.name);
-    var res = {
-        index: fx.propertyIndex,
-        name: fx.name,
-        matchName: fx.matchName,
-        enabled: !!fx.enabled,
-        numProperties: fx.numProperties
-    };
-    if (args.includeParams) {
-        res.params = AEMCP_STUDIO.collectEffectParams(fx, false, true);
-    }
-    return res;
+    return AEMCP_STUDIO.addConfiguredEffect(parade, effRef, function (fx) {
+        if (args.name) fx.name = String(args.name);
+        var res = {
+            index: fx.propertyIndex,
+            name: fx.name,
+            matchName: fx.matchName,
+            enabled: !!fx.enabled,
+            numProperties: fx.numProperties
+        };
+        if (args.includeParams) {
+            res.params = AEMCP_STUDIO.collectEffectParams(fx, false, true);
+        }
+        return res;
+    });
 }, false);
 
 AEMCP_STUDIO.registerOp("effect_set", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var layer = AEMCP_STUDIO.findLayer(comp, args.layer);
     var fx = AEMCP_STUDIO.findEffectOnLayer(layer, args.effect);
-    if (args.enabled !== undefined) {
-        fx.enabled = !!args.enabled;
+    if (args.params !== undefined && (!args.params || typeof args.params !== "object" || AEMCP_STUDIO.isArray(args.params))) {
+        throw new Error("effect_set requires a parameter map");
     }
-    if (args.name !== undefined) {
-        fx.name = String(args.name);
+    var written = [], failed = 0;
+    var field;
+    try {
+        if (args.enabled !== undefined) {
+            field = "enabled";
+            fx.enabled = !!args.enabled;
+            written.push(field);
+        }
+        if (args.name !== undefined) {
+            field = "name";
+            fx.name = String(args.name);
+            written.push(field);
+        }
+    } catch (eField) {
+        var failure = new Error("effect_set " + field + " failed: " + String(eField) + ". Inspect the effect before retrying.");
+        failure.details = { status: "unknown", failedField: field, written: written, paramsAttempted: false };
+        throw failure;
     }
     var results = [];
     if (args.params && typeof args.params === "object") {
@@ -121,6 +143,7 @@ AEMCP_STUDIO.registerOp("effect_set", function (args) {
                     throw new Error("Parameter '" + pr.name + "' cannot be set directly");
                 }
                 pr.setValue(val);
+                written.push("params." + k);
                 results.push({
                     key: k,
                     name: pr.name,
@@ -129,6 +152,7 @@ AEMCP_STUDIO.registerOp("effect_set", function (args) {
                     value: AEMCP_STUDIO.safeValue(pr.value)
                 });
             } catch (eParam) {
+                failed++;
                 results.push({
                     key: k,
                     ok: false,
@@ -137,10 +161,19 @@ AEMCP_STUDIO.registerOp("effect_set", function (args) {
             }
         }
     }
-    return {
+    var report = {
         effect: { index: fx.propertyIndex, name: fx.name, matchName: fx.matchName, enabled: !!fx.enabled },
         results: results
     };
+    if (failed) {
+        report.ok = false;
+        report.status = written.length ? "partial" : "failed";
+        report.code = "EFFECT_SET_FAILED";
+        report.message = failed + " effect parameter(s) failed. Inspect results before retrying.";
+        report.written = written;
+        report.failed = failed;
+    }
+    return report;
 }, false);
 
 AEMCP_STUDIO.registerOp("effect_remove", function (args) {
@@ -168,35 +201,45 @@ AEMCP_STUDIO.registerOp("effect_copy", function (args) {
     var fromLayer = AEMCP_STUDIO.findLayer(comp, args.layer);
     var toLayer = args.toLayer ? AEMCP_STUDIO.findLayer(comp, args.toLayer) : fromLayer;
     var srcFx = AEMCP_STUDIO.findEffectOnLayer(fromLayer, args.effect);
+    var match = srcFx.matchName;
+    AEMCP_STUDIO.guardEffectCreation(match, args.allowHazard);
     var dstParade = toLayer.property("ADBE Effect Parade");
-    if (!dstParade || !dstParade.canAddProperty(srcFx.matchName)) {
-        throw new Error("Target layer cannot accept effect: " + srcFx.matchName);
+    if (!dstParade || !dstParade.canAddProperty(match)) {
+        throw new Error("Target layer cannot accept effect: " + match);
     }
-    var dstFx = dstParade.addProperty(srcFx.matchName);
-    dstFx.name = srcFx.name;
-    dstFx.enabled = srcFx.enabled;
-
-    var copied = 0;
-    var i, sp, dp;
+    // Adding to an indexed group can invalidate all previous child handles.
+    var name = srcFx.name, enabled = srcFx.enabled, params = [];
+    var i, sp;
     for (i = 1; i <= srcFx.numProperties; i++) {
         sp = srcFx.property(i);
-        dp = dstFx.property(i);
-        if (!sp || !dp || sp.propertyType !== PropertyType.PROPERTY) continue;
-        if (AEMCP_STUDIO.isWritableProp(sp) && AEMCP_STUDIO.isWritableProp(dp)) {
-            try {
-                if (sp.numKeys === 0) {
-                    dp.setValue(sp.value);
-                    copied++;
-                }
-            } catch (eCopy) {}
-        }
+        if (!AEMCP_STUDIO.isWritableProp(sp) || sp.numKeys !== 0) continue;
+        params.push({ index: i, match: sp.matchName, value: sp.value });
     }
-    return {
-        fromLayer: { id: fromLayer.id, name: fromLayer.name },
-        toLayer: { id: toLayer.id, name: toLayer.name },
-        effect: { index: dstFx.propertyIndex, name: dstFx.name, matchName: dstFx.matchName },
-        copiedStaticParams: copied
-    };
+    return AEMCP_STUDIO.addConfiguredEffect(dstParade, match, function (dstFx) {
+        dstFx.name = name;
+        var j, param, dp, value;
+        for (j = 0; j < params.length; j++) {
+            param = params[j];
+            dp = dstFx.property(param.index);
+            if (!AEMCP_STUDIO.isWritableProp(dp) || dp.matchName !== param.match) {
+                throw new Error("Cannot match effect parameter at index " + param.index);
+            }
+            // Skip unchanged native defaults, including controls disabled by the current mode.
+            value = param.value;
+            if (value === dp.value || (AEMCP_STUDIO.isArray(value) && JSON.stringify(value) === JSON.stringify(dp.value))) continue;
+            try { dp.setValue(value); }
+            catch (eCopy) {
+                throw new Error("Cannot copy effect parameter " + param.index + " (" + param.match + "): " + String(eCopy.message || eCopy));
+            }
+        }
+        dstFx.enabled = enabled;
+        return {
+            fromLayer: { id: fromLayer.id, name: fromLayer.name },
+            toLayer: { id: toLayer.id, name: toLayer.name },
+            effect: { index: dstFx.propertyIndex, name: dstFx.name, matchName: dstFx.matchName },
+            copiedStaticParams: params.length
+        };
+    });
 }, false);
 
 AEMCP_STUDIO.registerOp("effect_probe_enum", function (args) {

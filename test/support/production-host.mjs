@@ -70,7 +70,7 @@ export function keyFixture({ values = [0, 100, 30], times = [0, 2, 4], type = "O
     addKey(t) {
       if (writes.length > 200) throw new Error("Unbounded key insertion in fixture");
       writes.push(["add", t]);
-      if (!keys.some(k => k.t === t)) keys.push({ t, v: 0, inI: "LINEAR", outI: "LINEAR", inE: [], outE: [] });
+      if (!keys.some(k => k.t === t)) keys.push({ t, v: 0, inI: "LINEAR", outI: "LINEAR", inE: [], outE: [], label: 0, roving: false });
       keys.sort((a,b) => a.t-b.t); return this.nearestKeyIndex(t);
     },
     nearestKeyIndex(t) { return keys.findIndex(k => k.t === t) + 1; },

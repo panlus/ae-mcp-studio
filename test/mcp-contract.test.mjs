@@ -25,6 +25,8 @@ test("AC-090 SDK tools/call validates fields, defaults, op mapping and error env
     const data = JSON.parse(created.content[0].text);
     assert.equal(data.op, "comp_slice_screens");
     assert.deepEqual(data.args.screens[0], { name: "中文 fixture", x: 0, y: 0, width: 320, height: 240 });
+    const negative = await client.callTool({ name: "ae_marker", arguments: { action: "remove", time: -0.25 } });
+    assert.equal(JSON.parse(negative.content[0].text).args.time, -0.25);
     const count = bridge.calls.length;
     for (const args of [{}, { action: "bad_action" }, { action: "create", width: -1 }, { action: "create", bgColor: [0, 0, 2] }]) {
       const invalid = await client.callTool({ name: "ae_comp", arguments: args });

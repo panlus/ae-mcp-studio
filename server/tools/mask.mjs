@@ -13,7 +13,7 @@ export function registerMaskTool(server, bridge) {
         action: z.enum(["list", "add", "set", "path_get", "path_set", "keyframes", "remove"]),
         comp: ref.optional(),
         layer: ref,
-        mask: ref.optional(),
+        mask: ref.optional().describe("Keyframes require the exact mask name or 1-based index. Prefer an index for duplicate names."),
         name: z.string().optional(),
         mode: z.enum(["add", "subtract", "intersect", "lighten", "darken", "difference", "none"]).optional(),
         inverted: z.boolean().optional(),
@@ -27,7 +27,7 @@ export function registerMaskTool(server, bridge) {
         atTime: z.number().optional(),
         property: z.enum(["path", "feather", "opacity", "expansion"]).optional(),
         keys: z.array(z.object({ t: z.number(), v: z.unknown() })).optional(),
-        clearExisting: z.boolean().optional()
+        clearExisting: z.boolean().optional().describe("For an animated mask explicitly choose true to replace or false to merge. keys must be non-empty.")
       }
     },
     wrapHandler(async (args) => {

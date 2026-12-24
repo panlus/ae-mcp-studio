@@ -8,12 +8,12 @@ export function registerMarkerTool(server, bridge) {
     "ae_marker",
     {
       description:
-        "Manage composition and layer timeline markers. Actions: list, add, remove, nearest, snap.",
+        "Manage composition and layer timeline markers. Actions: list, add, remove, nearest, snap. For remove give either an exact time in seconds or a 1-based index. Negative times are valid. Use the actual time returned by add or list, since AE rounds times.",
       inputSchema: {
         action: z.enum(["list", "add", "remove", "nearest", "snap"]),
         comp: ref.optional(),
         layer: ref.optional(),
-        time: z.number().min(0).optional(),
+        time: z.number().optional(),
         index: z.number().int().positive().optional(),
         comment: z.string().optional(),
         duration: z.number().min(0).optional(),

@@ -274,26 +274,72 @@ AEMCP_STUDIO.centerLayerAnchor = function (lyr, atTime) {
 AEMCP_STUDIO.registerOp("layer_create", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var kind = String((args && args.type) ? args.type : "solid").toLowerCase();
-    var lyr = null;
     var name = args.name ? String(args.name) : undefined;
-
+    // Layer indexes and default names change as soon as the new layer is inserted.
+    var parent = (args.parent !== undefined && args.parent !== null) ? AEMCP_STUDIO.findLayer(comp, args.parent) : null;
+    var always3D = kind === "camera" || kind === "light" || kind === "mesh";
+    if (always3D && args.threeDLayer === false) throw new Error(kind + " is always 3D");
+    var use3D = args.threeDLayer;
+    if (!always3D && args.position && args.position.length === 3 && args.position[2] !== 0) {
+        if (use3D === false) throw new Error("A nonzero Z position requires threeDLayer: true");
+        use3D = true;
+    }
+    var dur = args.duration ? Number(args.duration) : comp.duration;
+    var cp = args.centerPoint || [comp.width * 0.5, comp.height * 0.5];
+    var srcItem, add;
     if (kind === "solid") {
         var col = args.color || [0.1, 0.1, 0.1];
         var w = args.width ? Number(args.width) : comp.width;
         var h = args.height ? Number(args.height) : comp.height;
-        var dur = args.duration ? Number(args.duration) : comp.duration;
-        lyr = comp.layers.addSolid(col, name || "Solid", w, h, comp.pixelAspect, dur);
+        add = function () { return comp.layers.addSolid(col, name || "Solid", w, h, comp.pixelAspect, dur); };
     } else if (kind === "null") {
-        lyr = comp.layers.addNull(args.duration ? Number(args.duration) : comp.duration);
-        if (name) lyr.name = name;
+        add = function () { return comp.layers.addNull(dur); };
     } else if (kind === "adjustment") {
-        lyr = comp.layers.addSolid([1, 1, 1], name || "Adjustment Layer", comp.width, comp.height, comp.pixelAspect, args.duration ? Number(args.duration) : comp.duration);
-        lyr.adjustmentLayer = true;
+        add = function () { return comp.layers.addSolid([1, 1, 1], name || "Adjustment Layer", comp.width, comp.height, comp.pixelAspect, dur); };
     } else if (kind === "text") {
-        var txt = (args.text !== undefined) ? String(args.text) : "Text";
-        lyr = comp.layers.addText(txt);
-        if (name) lyr.name = name;
-        if (args.fontSize || args.font || args.fillColor || args.justification) {
+        add = function () { return comp.layers.addText(args.text !== undefined ? String(args.text) : "Text"); };
+    } else if (kind === "shape") {
+        add = function () { return comp.layers.addShape(); };
+    } else if (kind === "av") {
+        if (!args.item) throw new Error("layer_create type='av' requires 'item' reference");
+        srcItem = AEMCP_STUDIO.findItemByRef(args.item);
+        if (!AEMCP_STUDIO.isAVItem(srcItem)) {
+            throw new Error("Item '" + srcItem.name + "' is not a FootageItem or CompItem");
+        }
+        add = function () { return comp.layers.add(srcItem); };
+    } else if (kind === "camera") {
+        add = function () { return comp.layers.addCamera(name || "Camera 1", cp); };
+    } else if (kind === "light") {
+        add = function () { return comp.layers.addLight(name || "Light 1", cp); };
+    } else if (kind === "mesh") {
+        if (typeof comp.layers.addParametricMesh !== "function") {
+            throw new Error("Parametric 3D Mesh requires AE 26.3+ (addParametricMesh not available)");
+        }
+        add = function () { return comp.layers.addParametricMesh(args.meshType ? String(args.meshType) : "cube"); };
+    } else {
+        throw new Error("Unsupported layer type: " + kind);
+    }
+
+    // Null and adjustment layers may reuse a Solid. Only discard a new, unused source.
+    var createsSolid = kind === "solid" || kind === "null" || kind === "adjustment";
+    var previous = {}, source, i, id, total;
+    if (createsSolid) {
+        total = app.project.numItems;
+        for (i = 1; i <= total; i++) {
+            id = app.project.item(i).id;
+            if (typeof id !== "number") {
+                total = undefined;
+                break;
+            }
+            previous[id] = true;
+        }
+    }
+
+    return AEMCP_STUDIO.withNewItem(add, function (lyr) {
+        if (createsSolid) source = lyr.source;
+        if (name && (kind === "null" || kind === "text" || kind === "shape" || kind === "av" || kind === "mesh")) lyr.name = name;
+        if (kind === "adjustment") lyr.adjustmentLayer = true;
+        if (kind === "text" && (args.fontSize || args.font || args.fillColor || args.justification)) {
             var tdProp = lyr.property("ADBE Text Properties").property("ADBE Text Document");
             var td = tdProp.value;
             if (args.fontSize) td.fontSize = Number(args.fontSize);
@@ -303,18 +349,12 @@ AEMCP_STUDIO.registerOp("layer_create", function (args) {
             else if (args.justification === "right") td.justification = ParagraphJustification.RIGHT_JUSTIFY;
             else if (args.justification === "left") td.justification = ParagraphJustification.LEFT_JUSTIFY;
             tdProp.setValue(td);
-        }
-    } else if (kind === "shape") {
-        lyr = comp.layers.addShape();
-        if (name) lyr.name = name;
-        if (args.shapeKind === "rect" || args.shapeKind === "ellipse") {
+        } else if (kind === "shape" && (args.shapeKind === "rect" || args.shapeKind === "ellipse")) {
             var grp = lyr.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group");
             grp.name = args.shapeKind === "rect" ? "Rectangle" : "Ellipse";
             var vecs = grp.property("ADBE Vectors Group");
             var prim = vecs.addProperty(args.shapeKind === "rect" ? "ADBE Vector Shape - Rect" : "ADBE Vector Shape - Ellipse");
-            if (args.size) {
-                prim.property(args.shapeKind === "rect" ? "ADBE Vector Rect Size" : "ADBE Vector Ellipse Size").setValue(args.size);
-            }
+            if (args.size) prim.property(args.shapeKind === "rect" ? "ADBE Vector Rect Size" : "ADBE Vector Ellipse Size").setValue(args.size);
             if (args.fillColor) {
                 var f = vecs.addProperty("ADBE Vector Graphic - Fill");
                 f.property("ADBE Vector Fill Color").setValue(args.fillColor);
@@ -324,65 +364,45 @@ AEMCP_STUDIO.registerOp("layer_create", function (args) {
                 st.property("ADBE Vector Stroke Color").setValue(args.strokeColor);
                 if (args.strokeWidth !== undefined) st.property("ADBE Vector Stroke Width").setValue(Number(args.strokeWidth));
             }
-        }
-    } else if (kind === "av") {
-        if (!args.item) throw new Error("layer_create type='av' requires 'item' reference");
-        var srcItem = AEMCP_STUDIO.findItemByRef(args.item);
-        if (!AEMCP_STUDIO.isAVItem(srcItem)) {
-            throw new Error("Item '" + srcItem.name + "' is not a FootageItem or CompItem");
-        }
-        lyr = comp.layers.add(srcItem);
-        if (name) lyr.name = name;
-    } else if (kind === "camera") {
-        var cp = args.centerPoint || [comp.width * 0.5, comp.height * 0.5];
-        lyr = comp.layers.addCamera(name || "Camera 1", cp);
-        if (args.zoom !== undefined) {
+        } else if (kind === "camera" && args.zoom !== undefined) {
             lyr.property("ADBE Camera Options Group").property("ADBE Camera Zoom").setValue(Number(args.zoom));
+        } else if (kind === "light") {
+            if (args.lightType) {
+                var lt = String(args.lightType).toLowerCase();
+                if (lt === "spot") lyr.lightType = LightType.SPOT;
+                else if (lt === "parallel") lyr.lightType = LightType.PARALLEL;
+                else if (lt === "ambient") lyr.lightType = LightType.AMBIENT;
+                else if (lt === "environment") lyr.lightType = LightType.ENVIRONMENT;
+                else lyr.lightType = LightType.POINT;
+            }
+            if (args.intensity !== undefined) lyr.property("ADBE Light Options Group").property("ADBE Light Intensity").setValue(Number(args.intensity));
         }
-    } else if (kind === "light") {
-        var lcp = args.centerPoint || [comp.width * 0.5, comp.height * 0.5];
-        lyr = comp.layers.addLight(name || "Light 1", lcp);
-        if (args.lightType) {
-            var lt = String(args.lightType).toLowerCase();
-            if (lt === "spot") lyr.lightType = LightType.SPOT;
-            else if (lt === "parallel") lyr.lightType = LightType.PARALLEL;
-            else if (lt === "ambient") lyr.lightType = LightType.AMBIENT;
-            else if (lt === "environment") lyr.lightType = LightType.ENVIRONMENT;
-            else lyr.lightType = LightType.POINT;
+        if (!always3D && use3D !== undefined) lyr.threeDLayer = !!use3D;
+        if (args.position) lyr.property("ADBE Transform Group").property("ADBE Position").setValue(args.position);
+        if (parent) lyr.parent = parent;
+        if (args.inPoint !== undefined) lyr.inPoint = Number(args.inPoint);
+        if (args.outPoint !== undefined) lyr.outPoint = Number(args.outPoint);
+        return {
+            comp: { id: comp.id, name: comp.name },
+            id: lyr.id,
+            index: lyr.index,
+            name: lyr.name,
+            type: AEMCP_STUDIO.layerTypeName(lyr)
+        };
+    }, function () {
+        if (typeof comp.numLayers === "number") return comp.numLayers + "/" + app.project.numItems;
+    }, function () {
+        if (!source || (typeof isValid === "function" && !isValid(source))) return;
+        if (typeof total !== "number" || typeof source.id !== "number") throw new Error("Unable to confirm source identity");
+        if (!previous[source.id] && source.mainSource instanceof SolidSource && source.usedIn.length === 0) {
+            var folder = source.parentFolder;
+            source.remove();
+            // A project's first solid can also create a Solids folder.
+            if (folder && (typeof isValid !== "function" || isValid(folder)) &&
+                    typeof folder.id === "number" && !previous[folder.id] &&
+                    folder.id !== app.project.rootFolder.id && folder.numItems === 0) folder.remove();
         }
-        if (args.intensity !== undefined) {
-            lyr.property("ADBE Light Options Group").property("ADBE Light Intensity").setValue(Number(args.intensity));
-        }
-    } else if (kind === "mesh") {
-        if (typeof comp.layers.addParametricMesh !== "function") {
-            throw new Error("Parametric 3D Mesh requires AE 26.3+ (addParametricMesh not available)");
-        }
-        var mType = args.meshType ? String(args.meshType) : "cube";
-        lyr = comp.layers.addParametricMesh(mType);
-        if (name) lyr.name = name;
-    } else {
-        throw new Error("Unsupported layer type: " + kind);
-    }
-
-    if (args.position) {
-        lyr.property("ADBE Transform Group").property("ADBE Position").setValue(args.position);
-    }
-    if (args.threeDLayer !== undefined) {
-        lyr.threeDLayer = !!args.threeDLayer;
-    }
-    if (args.parent) {
-        lyr.parent = AEMCP_STUDIO.findLayer(comp, args.parent);
-    }
-    if (args.inPoint !== undefined) lyr.inPoint = Number(args.inPoint);
-    if (args.outPoint !== undefined) lyr.outPoint = Number(args.outPoint);
-
-    return {
-        comp: { id: comp.id, name: comp.name },
-        id: lyr.id,
-        index: lyr.index,
-        name: lyr.name,
-        type: AEMCP_STUDIO.layerTypeName(lyr)
-    };
+    });
 }, false);
 
 AEMCP_STUDIO.registerOp("layer_info", function (args) {
@@ -779,29 +799,47 @@ AEMCP_STUDIO.applyEasePairBetweenKeys = function (prop, kStart, kEnd, bezierSpec
     var v1 = prop.keyValue(kEnd);
     var pair = AEMCP_STUDIO.bezierToEaseArrays(prop, v0, v1, dt, curve);
 
-    prop.setInterpolationTypeAtKey(kStart, prop.keyInInterpolationType(kStart), KeyframeInterpolationType.BEZIER);
-    prop.setInterpolationTypeAtKey(kEnd, KeyframeInterpolationType.BEZIER, prop.keyOutInterpolationType(kEnd));
-
+    // AE 27 turns BOTH sides into Bezier when setting ease. Retain the outside sides.
+    var left = prop.keyInInterpolationType(kStart), right = prop.keyOutInterpolationType(kEnd);
     var curStartIn = prop.keyInTemporalEase(kStart);
     var curEndOut = prop.keyOutTemporalEase(kEnd);
     prop.setTemporalEaseAtKey(kStart, curStartIn, pair.outArr);
     prop.setTemporalEaseAtKey(kEnd, pair.inArr, curEndOut);
+    prop.setInterpolationTypeAtKey(kStart, left, KeyframeInterpolationType.BEZIER);
+    prop.setInterpolationTypeAtKey(kEnd, KeyframeInterpolationType.BEZIER, right);
 };
 
-AEMCP_STUDIO.registerOp("keyframe_set", function (args) {
-    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
-    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
-    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
-    if (!prop.canVaryOverTime) {
-        throw new Error("Property '" + prop.name + "' cannot be keyframed");
+/* Key writes share validation and a native (not JSON) recovery image. */
+AEMCP_STUDIO.validNumber = function (n) {
+    return typeof n === "number" && isFinite(n);
+};
+
+AEMCP_STUDIO.sortedKeys = function (keys, clearExisting) {
+    if (!AEMCP_STUDIO.isArray(keys) || keys.length === 0) throw new Error("Expected non-empty 'keys' array");
+    if (clearExisting !== undefined && typeof clearExisting !== "boolean") throw new Error("clearExisting must be boolean");
+    var sorted = keys.slice(0), i;
+    for (i = 0; i < sorted.length; i++) {
+        if (!sorted[i] || !AEMCP_STUDIO.validNumber(sorted[i].t)) throw new Error("Key time must be a finite number at index " + i);
+        if (sorted[i].v === undefined || sorted[i].v === null) throw new Error("Key value is required at index " + i);
     }
-    if (!AEMCP_STUDIO.isArray(args.keys) || args.keys.length === 0) {
-        throw new Error("keyframe_set requires non-empty 'keys' array");
+    sorted.sort(function (a, b) { return a.t - b.t; });
+    for (i = 1; i < sorted.length; i++) {
+        if (sorted[i].t === sorted[i - 1].t) throw new Error("Duplicate key time: " + sorted[i].t);
     }
-    var sorted = args.keys.slice(0);
-    var baseBez = args.bezier || args.preset || null;
-    if (baseBez) AEMCP_STUDIO.resolveBezierSpec(baseBez);
-    var i, item, kIdx, j;
+    return sorted;
+};
+
+AEMCP_STUDIO.checkKeyRange = function (prop, value, component) {
+    var low = prop.hasMin ? prop.minValue : null, high = prop.hasMax ? prop.maxValue : null;
+    if (AEMCP_STUDIO.isArray(low)) low = low[component || 0];
+    if (AEMCP_STUDIO.isArray(high)) high = high[component || 0];
+    if ((AEMCP_STUDIO.validNumber(low) && value < low) || (AEMCP_STUDIO.validNumber(high) && value > high)) {
+        throw new Error("Key value " + value + " outside range of " + prop.name);
+    }
+};
+
+AEMCP_STUDIO.checkKeyValues = function (prop, sorted, numericOnly) {
+    var i, item, j;
     var pvt = prop.propertyValueType;
     var valueDims = 0;
     if (pvt === PropertyValueType.OneD) valueDims = 1;
@@ -812,71 +850,285 @@ AEMCP_STUDIO.registerOp("keyframe_set", function (args) {
     // Pass legal input through unchanged and let the host supply native defaults.
     var minValueDims = valueDims > 2 ? valueDims - 1 : valueDims;
     // Validate the entire input before the default replace removes any keys.
-    // Other native value types (Shape, TextDocument, etc.) remain host-defined.
+    // JSON inputs cannot preserve rich text, marker payloads or opaque plug-in values.
+    if (!valueDims && pvt !== undefined && (pvt === PropertyValueType.TEXT_DOCUMENT ||
+        pvt === PropertyValueType.CUSTOM_VALUE || pvt === PropertyValueType.MARKER || pvt === PropertyValueType.SHAPE)) {
+        throw new Error("Use the dedicated text, marker or path operation for native object values. No keys changed.");
+    }
+    if (!valueDims && numericOnly) throw new Error("Envelope needs a numeric property: " + prop.name);
     for (i = 0; i < sorted.length; i++) {
         item = sorted[i];
-        if (!item || item.t === undefined || item.t === null || !isFinite(Number(item.t))) throw new Error("Key time must be finite");
-        if (item.v === undefined || item.v === null) throw new Error("Key value is required");
         if (valueDims === 1) {
             if (typeof item.v !== "number" || !isFinite(item.v)) throw new Error("Key value must be a finite number");
+            AEMCP_STUDIO.checkKeyRange(prop, item.v);
         } else if (valueDims > 1) {
             if (!AEMCP_STUDIO.isArray(item.v) || item.v.length < minValueDims || item.v.length > valueDims) throw new Error("Key value must have " + minValueDims + " to " + valueDims + " components");
             for (j = 0; j < item.v.length; j++) {
                 if (typeof item.v[j] !== "number" || !isFinite(item.v[j])) throw new Error("Key value components must be finite numbers");
+                AEMCP_STUDIO.checkKeyRange(prop, item.v[j], j);
             }
         }
-        if (item.bezier) AEMCP_STUDIO.resolveBezierSpec(item.bezier);
+        if (item.bezier !== undefined) AEMCP_STUDIO.resolveBezierSpec(item.bezier);
     }
-    sorted.sort(function (a, b) { return Number(a.t) - Number(b.t); });
+};
 
-    if (args.clearExisting !== false) {
-        while (prop.numKeys > 0) prop.removeKey(1);
-    }
-    var keyIndices = [];
-    for (i = 0; i < sorted.length; i++) {
-        item = sorted[i];
-        kIdx = prop.addKey(Number(item.t));
-        prop.setValueAtKey(kIdx, item.v);
-        keyIndices.push(kIdx);
-    }
+AEMCP_STUDIO.allowsInterpolation = function (p, type) {
+    return !p.isInterpolationTypeValid || p.isInterpolationTypeValid(type);
+};
 
-    /* Apply base interpolation / ease if requested */
-    if (args.interpolation || args.ease) {
-        var itp = AEMCP_STUDIO.parseInterp(args.interpolation || "bezier");
-        var easeArr = args.ease ? AEMCP_STUDIO.normalizeEaseList(prop, args.ease) : null;
-        for (i = 0; i < sorted.length; i++) {
-            var kCur = prop.nearestKeyIndex(Number(sorted[i].t));
-            prop.setInterpolationTypeAtKey(kCur, itp, itp);
-            if (easeArr && itp === KeyframeInterpolationType.BEZIER) {
-                prop.setTemporalEaseAtKey(kCur, easeArr, easeArr);
+AEMCP_STUDIO.requireInterpolation = function (p, type) {
+    if (!AEMCP_STUDIO.allowsInterpolation(p, type)) throw new Error("Unsupported interpolation for " + p.name + ". Check whether the property requires hold keys.");
+};
+
+AEMCP_STUDIO.freezeRoving = function (p) {
+    if (!AEMCP_STUDIO.isSpatialProp(p) || !p.keyRoving) return;
+    for (var k = 2; k < p.numKeys; k++) if (p.keyRoving(k)) p.setRovingAtKey(k, false);
+};
+
+AEMCP_STUDIO.captureTrack = function (p) {
+    var canEase = AEMCP_STUDIO.allowsInterpolation(p, KeyframeInterpolationType.BEZIER);
+    var s = { keys: [], spatial: AEMCP_STUDIO.isSpatialProp(p) }, k, r;
+    // valueAtTime(..., true) avoids replacing a static base value with expression output.
+    if (!p.numKeys) {
+        s.base = p.valueAtTime ? p.valueAtTime(0, true) : p.value;
+        if (s.base === undefined) throw new Error("Cannot read the original static property value");
+    }
+    for (k = 1; k <= p.numKeys; k++) {
+        r = { t: p.keyTime(k), v: p.keyValue(k), inI: p.keyInInterpolationType(k), outI: p.keyOutInterpolationType(k) };
+        if (canEase) {
+            r.inE = p.keyInTemporalEase(k);
+            r.outE = p.keyOutTemporalEase(k);
+        }
+        if (p.keyLabel) r.label = p.keyLabel(k);
+        if (p.keySelected) r.selected = p.keySelected(k);
+        if (canEase && p.keyTemporalContinuous) r.tc = p.keyTemporalContinuous(k);
+        if (canEase && p.keyTemporalAutoBezier) r.ta = p.keyTemporalAutoBezier(k);
+        if (s.spatial && p.keyInSpatialTangent) {
+            r.inT = p.keyInSpatialTangent(k);
+            r.outT = p.keyOutSpatialTangent(k);
+            r.sc = p.keySpatialContinuous(k);
+            r.sa = p.keySpatialAutoBezier(k);
+            r.roving = p.keyRoving(k);
+        }
+        s.keys.push(r);
+    }
+    return s;
+};
+
+/* Compare AE-native arrays, Shape geometry and KeyframeEase members explicitly. */
+AEMCP_STUDIO.sameKeyData = function (a, b) {
+    if (a === b) return true;
+    if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= 0.000001;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+    var i, fields;
+    if (AEMCP_STUDIO.isArray(a)) {
+        if (!AEMCP_STUDIO.isArray(b) || a.length !== b.length) return false;
+        for (i = 0; i < a.length; i++) if (!AEMCP_STUDIO.sameKeyData(a[i], b[i])) return false;
+        return true;
+    }
+    if (a.speed !== undefined) fields = ["speed", "influence"];
+    else if (a.vertices !== undefined) fields = ["vertices", "inTangents", "outTangents", "closed", "featherSegLocs", "featherRelSegLocs", "featherRadii", "featherTypes", "featherTensions", "featherInterps", "featherRelCornerAngles"];
+    else return false;
+    for (i = 0; i < fields.length; i++) {
+        if (!AEMCP_STUDIO.sameKeyData(a[fields[i]], b[fields[i]])) return false;
+    }
+    return true;
+};
+
+AEMCP_STUDIO.verifyTrack = function (p, before) {
+    var after = AEMCP_STUDIO.captureTrack(p), i, field;
+    if (after.keys.length !== before.keys.length || !AEMCP_STUDIO.sameKeyData(before.base, after.base)) return false;
+    for (i = 0; i < before.keys.length; i++) {
+        for (field in before.keys[i]) {
+            // Slopes on non-Bezier sides are derived by AE from the adjacent keys.
+            if (field === "inE" && before.keys[i].inI !== KeyframeInterpolationType.BEZIER) continue;
+            if (field === "outE" && before.keys[i].outI !== KeyframeInterpolationType.BEZIER) continue;
+            if (before.keys[i].hasOwnProperty(field) && !AEMCP_STUDIO.sameKeyData(before.keys[i][field], after.keys[i][field])) return false;
+        }
+    }
+    return true;
+};
+
+AEMCP_STUDIO.restoreTrack = function (p, before) {
+    try { if (AEMCP_STUDIO.verifyTrack(p, before)) return; } catch (eRead) { /* A partial key may be unreadable. */ }
+    AEMCP_STUDIO.freezeRoving(p);
+    var i, k, r, keep = {}, keys = before.keys;
+    for (i = 0; i < keys.length; i++) keep["t" + keys[i].t] = true;
+    for (k = p.numKeys; k >= 1; k--) {
+        if (!keep["t" + p.keyTime(k)]) p.removeKey(k);
+    }
+    if (!keys.length) {
+        p.setValue(before.base);
+    }
+    // Restore values before tangents or roving. Avoid touching surviving keys unnecessarily.
+    for (i = 0; i < keys.length; i++) {
+        r = keys[i];
+        k = i + 1;
+        if (k > p.numKeys || p.keyTime(k) !== r.t) k = p.addKey(r.t);
+        if (!AEMCP_STUDIO.sameKeyData(p.keyValue(k), r.v)) p.setValueAtKey(k, r.v);
+    }
+    for (k = 1; k <= keys.length; k++) {
+        r = keys[k - 1];
+        if (r.inE && (!AEMCP_STUDIO.sameKeyData(r.inE, p.keyInTemporalEase(k)) ||
+                !AEMCP_STUDIO.sameKeyData(r.outE, p.keyOutTemporalEase(k)))) {
+            p.setTemporalEaseAtKey(k, r.inE, r.outE);
+        }
+        if (r.tc !== undefined && r.tc !== p.keyTemporalContinuous(k)) p.setTemporalContinuousAtKey(k, r.tc);
+        if (r.ta !== undefined && r.ta !== p.keyTemporalAutoBezier(k)) p.setTemporalAutoBezierAtKey(k, r.ta);
+        if (r.inI !== p.keyInInterpolationType(k) || r.outI !== p.keyOutInterpolationType(k)) {
+            p.setInterpolationTypeAtKey(k, r.inI, r.outI);
+        }
+        if (r.inT) {
+            p.setSpatialTangentsAtKey(k, r.inT, r.outT);
+            p.setSpatialContinuousAtKey(k, r.sc);
+            p.setSpatialAutoBezierAtKey(k, r.sa);
+        }
+        if (r.label !== undefined && r.label !== p.keyLabel(k)) p.setLabelAtKey(k, r.label);
+        if (r.selected !== undefined && r.selected !== p.keySelected(k)) p.setSelectedAtKey(k, r.selected);
+    }
+    // Roving may move adjacent keys. Re-enable it only after all tangents are in place.
+    for (k = 2; k < keys.length; k++) {
+        r = keys[k - 1];
+        if (r.roving !== undefined && r.roving !== p.keyRoving(k)) p.setRovingAtKey(k, r.roving);
+    }
+    if (!AEMCP_STUDIO.verifyTrack(p, before)) throw new Error("Keyframe or easing readback differs");
+};
+
+AEMCP_STUDIO.protectTracks = function (props, apply) {
+    var snapshots = [], i, failures = [], active = -1;
+    for (i = 0; i < props.length; i++) snapshots.push(AEMCP_STUDIO.captureTrack(props[i]));
+    try {
+        for (i = 0; i < props.length; i++) {
+            active = i;
+            apply(props[i], i);
+        }
+    } catch (failure) {
+        for (i = active; i >= 0; i--) {
+            try { AEMCP_STUDIO.restoreTrack(props[i], snapshots[i]); }
+            catch (problem) { failures.push({ index: i, reason: String(problem.message || problem) }); }
+        }
+        var err = new Error(String(failure.message || failure) + (failures.length ?
+            ". Recovery incomplete. Stop and inspect the affected tracks before retrying." : ". Original track data verified."));
+        err.details = { recovery: failures.length ? "incomplete" : "restored", failedTrack: active,
+            unexecuted: props.length - active - 1, recoveryErrors: failures };
+        throw err;
+    }
+};
+
+AEMCP_STUDIO.writeKeyValues = function (p, keys, replace) {
+    // Keep existing keys until the host has accepted all new values.
+    var keep = {}, i, k, token, time;
+    var existing = p.numKeys, previousCount, coincident = [];
+    if (replace && existing) AEMCP_STUDIO.freezeRoving(p);
+    for (i = 0; i < keys.length; i++) {
+        previousCount = p.numKeys;
+        k = p.addKey(keys[i].t);
+        time = p.keyTime(k);
+        if (replace && p.numKeys === previousCount) coincident.push({ t: time, v: keys[i].v });
+        if (!AEMCP_STUDIO.validNumber(time) || Math.abs(time - keys[i].t) > 0.0001) throw new Error("Unexpected host key time at index " + i);
+        token = "t" + time;
+        if (keep[token]) throw new Error("Multiple keys resolve to the same host time");
+        keep[token] = true;
+        p.setValueAtKey(k, keys[i].v);
+    }
+    if (replace) {
+        var stale = [];
+        for (k = p.numKeys; k >= 1; k--) if (!keep["t" + p.keyTime(k)]) stale.push(k);
+        if (p.numKeys - stale.length !== keys.length) throw new Error("Host moved key times during write");
+        for (i = 0; i < stale.length; i++) p.removeKey(stale[i]);
+        if (p.numKeys !== keys.length) throw new Error("Unexpected key count after replacement");
+        if (!existing) return;
+        // LINEAR hides the previous ease, but AE revives it on a later switch
+        // to BEZIER. Recreate reused keys only after all values were accepted.
+        for (i = coincident.length - 1; i >= 0; i--) {
+            k = p.nearestKeyIndex(coincident[i].t);
+            if (p.keyTime(k) !== coincident[i].t) throw new Error("Host moved a reused key");
+            p.removeKey(k);
+        }
+        for (i = 0; i < coincident.length; i++) {
+            k = p.addKey(coincident[i].t);
+            if (p.keyTime(k) !== coincident[i].t) throw new Error("Unexpected replacement time");
+            p.setValueAtKey(k, coincident[i].v);
+        }
+        if (p.numKeys !== keys.length) throw new Error("Unexpected key count after resetting reused keys");
+        var type = AEMCP_STUDIO.allowsInterpolation(p, KeyframeInterpolationType.LINEAR) ?
+            KeyframeInterpolationType.LINEAR : KeyframeInterpolationType.HOLD;
+        var spatial = AEMCP_STUDIO.isSpatialProp(p) && p.setSpatialTangentsAtKey;
+        for (k = 1; k <= p.numKeys; k++) {
+            if (p.setLabelAtKey && p.keyLabel(k)) p.setLabelAtKey(k, 0);
+            if (p.keyInInterpolationType(k) !== type || p.keyOutInterpolationType(k) !== type) p.setInterpolationTypeAtKey(k, type, type);
+            if (spatial) {
+                var zero = p.keyValue(k).length === 3 ? [0, 0, 0] : [0, 0];
+                p.setSpatialAutoBezierAtKey(k, false);
+                p.setSpatialContinuousAtKey(k, false);
+                p.setSpatialTangentsAtKey(k, zero, zero);
             }
         }
     }
+};
 
-    /* Apply segment-level bezier / preset (top-level or per-key sorted[i].bezier) */
-    var hasPerKeyBezier = false;
+AEMCP_STUDIO.registerOp("keyframe_set", function (args) {
+    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    if (!prop.canVaryOverTime) {
+        throw new Error("Property '" + prop.name + "' cannot be keyframed");
+    }
+    var sorted = AEMCP_STUDIO.sortedKeys(args.keys, args.clearExisting);
+    var baseBez = args.bezier || args.preset || null;
+    if (args.bezier !== undefined) AEMCP_STUDIO.resolveBezierSpec(args.bezier);
+    if (args.preset !== undefined) AEMCP_STUDIO.resolveBezierSpec(args.preset);
+    AEMCP_STUDIO.checkKeyValues(prop, sorted, false);
+    var i, item;
+    if (args.interpolation !== undefined && args.interpolation !== "linear" && args.interpolation !== "bezier" && args.interpolation !== "hold") {
+        throw new Error("Unknown interpolation: " + args.interpolation);
+    }
+    var easeArr = null;
+    if (args.ease !== undefined) {
+        var raw = args.ease;
+        if (AEMCP_STUDIO.isArray(raw)) {
+            if (!raw.length) throw new Error("Expected a non-empty ease list");
+            if (typeof raw[0] === "number") {
+                if (raw.length > 2 || !AEMCP_STUDIO.validNumber(raw[0]) ||
+                    (raw.length === 2 && !AEMCP_STUDIO.validNumber(raw[1]))) throw new Error("Invalid [speed, influence]");
+            } else {
+                for (i = 0; i < raw.length; i++) {
+                    item = raw[i];
+                    if (!item || (item.speed === undefined && item.influence === undefined) ||
+                        (item.speed !== undefined && !AEMCP_STUDIO.validNumber(item.speed)) ||
+                        (item.influence !== undefined && !AEMCP_STUDIO.validNumber(item.influence))) throw new Error("Invalid ease entry");
+                }
+            }
+        } else if (!AEMCP_STUDIO.validNumber(raw)) throw new Error("Invalid ease");
+        easeArr = AEMCP_STUDIO.normalizeEaseList(prop, raw);
+    }
+
+    if (args.interpolation || easeArr) AEMCP_STUDIO.requireInterpolation(prop, AEMCP_STUDIO.parseInterp(args.interpolation || "bezier"));
     for (i = 0; i < sorted.length - 1; i++) {
-        if (sorted[i].bezier) {
-            hasPerKeyBezier = true;
-            break;
-        }
+        var curve = sorted[i].bezier || baseBez;
+        if (curve) AEMCP_STUDIO.requireInterpolation(prop, curve === "linear" ? KeyframeInterpolationType.LINEAR : KeyframeInterpolationType.BEZIER);
     }
-    if (baseBez || hasPerKeyBezier) {
-        for (i = 0; i < sorted.length - 1; i++) {
-            var segBez = sorted[i].bezier || baseBez;
-            if (segBez) {
-                var kA = prop.nearestKeyIndex(Number(sorted[i].t));
-                var kB = prop.nearestKeyIndex(Number(sorted[i + 1].t));
-                AEMCP_STUDIO.applyEasePairBetweenKeys(prop, kA, kB, segBez);
+    var resultKeys = [];
+    AEMCP_STUDIO.protectTracks([prop], function () {
+        AEMCP_STUDIO.writeKeyValues(prop, sorted, args.clearExisting !== false);
+        var k, itp, segBez;
+        if (args.interpolation || easeArr) {
+            itp = AEMCP_STUDIO.parseInterp(args.interpolation || "bezier");
+            for (i = 0; i < sorted.length; i++) {
+                k = prop.nearestKeyIndex(sorted[i].t);
+                prop.setInterpolationTypeAtKey(k, itp, itp);
+                if (easeArr && itp === KeyframeInterpolationType.BEZIER) prop.setTemporalEaseAtKey(k, easeArr, easeArr);
             }
         }
-    }
-
-    var resultKeys = [];
-    var k;
-    for (k = 1; k <= prop.numKeys; k++) {
-        resultKeys.push(AEMCP_STUDIO.serializeKey(prop, k));
-    }
+        for (i = 0; i < sorted.length - 1; i++) {
+            segBez = sorted[i].bezier || baseBez;
+            if (segBez) {
+                AEMCP_STUDIO.applyEasePairBetweenKeys(prop, prop.nearestKeyIndex(sorted[i].t),
+                    prop.nearestKeyIndex(sorted[i + 1].t), segBez);
+            }
+        }
+        for (k = 1; k <= prop.numKeys; k++) resultKeys.push(AEMCP_STUDIO.serializeKey(prop, k));
+    });
     return { property: prop.name, numKeys: prop.numKeys, keys: resultKeys };
 }, false);
 
@@ -900,30 +1152,36 @@ AEMCP_STUDIO.registerOp("keyframe_ease", function (args) {
     } else {
         for (i = 1; i <= prop.numKeys; i++) kList.push(i);
     }
-    if (args.bezier || args.preset) {
-        var bez = AEMCP_STUDIO.resolveBezierSpec(args.bezier || args.preset);
-        for (i = 1; i < prop.numKeys; i++) {
-            if (!indices || (selected[i] && selected[i + 1])) {
-                AEMCP_STUDIO.applyEasePairBetweenKeys(prop, i, i + 1, bez);
+    var spec = args.bezier || args.preset;
+    var desired = spec ? (spec === "linear" ? KeyframeInterpolationType.LINEAR : KeyframeInterpolationType.BEZIER) :
+        AEMCP_STUDIO.parseInterp(args.interpolation || "bezier");
+    AEMCP_STUDIO.requireInterpolation(prop, desired);
+    if ((args.inEase || args.outEase) && desired !== KeyframeInterpolationType.BEZIER) throw new Error("Easing requires Bezier interpolation");
+    AEMCP_STUDIO.protectTracks([prop], function () {
+        if (spec) {
+            var bez = AEMCP_STUDIO.resolveBezierSpec(spec);
+            for (i = 1; i < prop.numKeys; i++) {
+                if (!indices || (selected[i] && selected[i + 1])) {
+                    AEMCP_STUDIO.applyEasePairBetweenKeys(prop, i, i + 1, bez);
+                }
+            }
+        } else {
+            var itp = args.interpolation ? AEMCP_STUDIO.parseInterp(args.interpolation) : KeyframeInterpolationType.BEZIER;
+            var inEase = args.inEase ? AEMCP_STUDIO.normalizeEaseList(prop, args.inEase) : null;
+            var outEase = args.outEase ? AEMCP_STUDIO.normalizeEaseList(prop, args.outEase) : null;
+            for (i = 0; i < kList.length; i++) {
+                var ki = kList[i];
+                prop.setInterpolationTypeAtKey(ki, itp, itp);
+                if (inEase || outEase) {
+                    prop.setTemporalEaseAtKey(
+                        ki,
+                        inEase || prop.keyInTemporalEase(ki),
+                        outEase || prop.keyOutTemporalEase(ki)
+                    );
+                }
             }
         }
-    } else {
-        var itp = args.interpolation ? AEMCP_STUDIO.parseInterp(args.interpolation) : KeyframeInterpolationType.BEZIER;
-        var inEase = args.inEase ? AEMCP_STUDIO.normalizeEaseList(prop, args.inEase) : null;
-        var outEase = args.outEase ? AEMCP_STUDIO.normalizeEaseList(prop, args.outEase) : null;
-        for (i = 0; i < kList.length; i++) {
-            var ki = kList[i];
-            prop.setInterpolationTypeAtKey(ki, itp, itp);
-            if (inEase || outEase) {
-                prop.setTemporalEaseAtKey(
-                    ki,
-                    inEase || prop.keyInTemporalEase(ki),
-                    outEase || prop.keyOutTemporalEase(ki)
-                );
-            }
-        }
-    }
-
+    });
     var out = [];
     for (i = 1; i <= prop.numKeys; i++) out.push(AEMCP_STUDIO.serializeKey(prop, i));
     return { property: prop.name, keys: out };

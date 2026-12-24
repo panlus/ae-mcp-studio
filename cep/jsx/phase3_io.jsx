@@ -156,64 +156,102 @@ AEMCP_STUDIO.registerOp("audio_import_subtitles", function (args) {
 
 AEMCP_STUDIO.registerOp("audio_apply_envelope", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
-    if (!args || !AEMCP_STUDIO.isArray(args.channels) || args.channels.length === 0) {
+    if (!args || !AEMCP_STUDIO.isArray(args.channels) || !args.channels.length) {
         throw new Error("audio_apply_envelope requires non-empty 'channels' array");
     }
+    var i, j, ch, plan = [], keys, entry;
+    for (i = 0; i < args.channels.length; i++) {
+        ch = args.channels[i];
+        keys = AEMCP_STUDIO.sortedKeys(ch && ch.keys, args.clearExisting);
+        if (ch.property === undefined || ch.property === null) {
+            for (j = 0; j < keys.length; j++) {
+                if (!AEMCP_STUDIO.validNumber(keys[j].v)) throw new Error("Envelope sliders require scalar numeric values");
+            }
+        }
+        plan.push({ keys: keys, path: ch.property, name: ch.name, slider: String(ch.name || ("Audio Band " + (i + 1))) });
+    }
 
-    var targetLyr = null;
-    if (args.layer !== undefined && args.layer !== null && args.layer !== "") {
-        targetLyr = AEMCP_STUDIO.findLayer(comp, args.layer);
+    var target = null, ctrlName = String(args.controllerName || "CTRL_Audio_Envelope");
+    if (args.layer !== undefined && args.layer !== null) {
+        target = AEMCP_STUDIO.findLayer(comp, args.layer);
     } else {
-        var ctrlName = args.controllerName ? String(args.controllerName) : "CTRL_Audio_Envelope";
-        var i;
         for (i = 1; i <= comp.numLayers; i++) {
             if (comp.layer(i).name === ctrlName) {
-                targetLyr = comp.layer(i);
-                break;
+                if (target) throw new Error("Multiple envelope controllers match. Specify layer by index or ID.");
+                target = comp.layer(i);
             }
-        }
-        if (!targetLyr) {
-            targetLyr = comp.layers.addNull(comp.duration);
-            targetLyr.name = ctrlName;
-            targetLyr.guideLayer = true;
-            try { targetLyr.label = 11; } catch (eLbl) {}
         }
     }
 
-    var outChannels = [];
-    var cIdx, ch, prop, fxParade, fx, sliderName, k, keyItem, kIdx;
-    for (cIdx = 0; cIdx < args.channels.length; cIdx++) {
-        ch = args.channels[cIdx];
-        if (ch.property) {
-            prop = AEMCP_STUDIO.resolveProperty(targetLyr, ch.property);
-        } else {
-            sliderName = String(ch.name || ("Audio Band " + (cIdx + 1)));
-            fxParade = targetLyr.property("ADBE Effect Parade");
-            fx = AEMCP_STUDIO.stepProperty(fxParade, sliderName);
+    var createdLayer = false, added = [], parade, fx, props = [], results = [];
+    try {
+        if (!target) {
+            target = comp.layers.addNull(comp.duration);
+            createdLayer = true;
+            target.name = ctrlName;
+            target.guideLayer = true;
+            try { target.label = 11; } catch (eLabel) {}
+        }
+        // Adding effects invalidates indexed children in AE. Resolve all properties after the final add.
+        for (i = 0; i < plan.length; i++) {
+            entry = plan[i];
+            if (entry.path !== undefined && entry.path !== null) continue;
+            parade = target.property("ADBE Effect Parade");
+            if (!parade) throw new Error("Layer cannot host envelope sliders");
+            fx = null;
+            for (j = 1; j <= parade.numProperties; j++) {
+                if (parade.property(j).name === entry.slider) {
+                    if (fx) throw new Error("Ambiguous envelope slider: " + entry.slider);
+                    fx = parade.property(j);
+                }
+            }
             if (!fx) {
-                fx = fxParade.addProperty("ADBE Slider Control");
-                fx.name = sliderName;
+                fx = parade.addProperty("ADBE Slider Control");
+                if (!fx) throw new Error("Failed to add envelope slider");
+                added.push(fx.propertyIndex);
+                fx.name = entry.slider;
             }
-            prop = fx.property("ADBE Slider Control-0001");
+            entry.index = fx.propertyIndex;
         }
-
-        if (args.clearExisting !== false) {
-            while (prop.numKeys > 0) prop.removeKey(1);
+        for (i = 0; i < plan.length; i++) {
+            entry = plan[i];
+            var prop = entry.index !== undefined ?
+                parade.property(entry.index).property("ADBE Slider Control-0001") :
+                AEMCP_STUDIO.resolveProperty(target, entry.path);
+            if (!prop || !prop.canVaryOverTime) {
+                throw new Error("Envelope channel " + i + " needs an animatable property");
+            }
+            if (prop.numKeys && args.clearExisting === undefined) {
+                throw new Error("Envelope target already animated. Specify clearExisting: true to replace or false to merge");
+            }
+            for (j = 0; j < props.length; j++) {
+                // ExtendScript can wrap the same native property in distinct JS objects.
+                if (prop == props[j]) throw new Error("Duplicate envelope target: " + prop.name);
+            }
+            AEMCP_STUDIO.checkKeyValues(prop, entry.keys, true);
+            props.push(prop);
         }
-        for (k = 0; k < ch.keys.length; k++) {
-            keyItem = ch.keys[k];
-            kIdx = prop.addKey(Number(keyItem.t));
-            prop.setValueAtKey(kIdx, keyItem.v);
+        AEMCP_STUDIO.protectTracks(props, function (p, index) {
+            AEMCP_STUDIO.writeKeyValues(p, plan[index].keys, args.clearExisting === true);
+            results.push({ name: plan[index].name || p.name, numKeys: p.numKeys });
+        });
+    } catch (failure) {
+        var errors = [];
+        if (createdLayer) {
+            try { target.remove(); } catch (eLayer) { errors.push(String(eLayer)); }
+        } else {
+            for (i = added.length - 1; i >= 0; i--) {
+                try { parade.property(added[i]).remove(); } catch (eSlider) { errors.push(String(eSlider)); }
+            }
         }
-        outChannels.push({ name: ch.name || prop.name, numKeys: prop.numKeys });
+        if (errors.length) {
+            var err = new Error(String(failure.message || failure) + ". Envelope cleanup incomplete. Inspect the controller before retrying.");
+            err.details = { recovery: "incomplete", cleanupErrors: errors, tracks: failure.details || null };
+            throw err;
+        }
+        throw failure;
     }
-
-    return {
-        comp: { id: comp.id, name: comp.name },
-        layerId: targetLyr.id,
-        layerName: targetLyr.name,
-        channels: outChannels
-    };
+    return { comp: { id: comp.id, name: comp.name }, layerId: target.id, layerName: target.name, channels: results };
 }, false);
 
 AEMCP_STUDIO.applyPresetToLayer = function (comp, layerRef, presetPath, atTime) {

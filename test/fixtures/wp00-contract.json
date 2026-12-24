@@ -248,7 +248,7 @@
       "required": [
         "action"
       ],
-      "schemaSha256": "8b1419dbe20cced4708af1558781f67fbfa67f0daea7a8b6c1a1fca66f7306b2"
+      "schemaSha256": "531cf738e6db3dfb0c0d86ec9697cf38c72175fcd70a555618a51c3807f45830"
     },
     {
       "name": "ae_mask",

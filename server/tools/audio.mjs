@@ -57,7 +57,7 @@ export function registerAudioTool(server, bridge) {
         sensitivity: z.number().min(0.05).max(0.99).optional().describe("Onset threshold sensitivity (default 0.5)."),
         minIntervalSec: z.number().positive().optional().describe("Minimum seconds between detected beats in same band (default 0.15)."),
         applyMarkers: z.boolean().optional().describe("Write detected beats directly to comp/layer markers (default false)."),
-        clearExisting: z.boolean().optional().describe("Clear existing markers or keyframes before writing."),
+        clearExisting: z.boolean().optional().describe("For animated envelope targets choose true to replace or false to merge. With markers, true clears existing markers."),
         fps: z.number().positive().optional().describe("Comp fps fallback for envelope_keyframes (auto-queried if omitted)."),
         stepFrames: z.number().int().min(1).max(30).optional().describe("Frame stride for envelope keyframes (default 2)."),
         minValue: z.union([z.number(), z.array(z.number())]).optional().describe("Minimum mapped output value (default 0)."),
@@ -140,6 +140,10 @@ export function registerAudioTool(server, bridge) {
       }
 
       if (args.action === "envelope_keyframes") {
+        if (args.applyToComp !== false && args.property == null &&
+            (Array.isArray(args.minValue) || Array.isArray(args.maxValue))) {
+          throw new Error("Slider Control takes scalar minValue and maxValue. For vectors, specify a matching target property.");
+        }
         const ffmpegPath = await findFfmpeg();
         const { audioPath, timeOffset } = await resolveAudioInput(bridge, args);
         const decoded = await decodeAudioToMonoFloat32(audioPath, {
@@ -177,7 +181,7 @@ export function registerAudioTool(server, bridge) {
             comp: args.comp,
             layer: args.layer,
             controllerName: args.controllerName || "CTRL_Audio_Envelope",
-            clearExisting: args.clearExisting !== false,
+            clearExisting: args.clearExisting,
             channels: [
               {
                 name: `Audio_${env.band}`,

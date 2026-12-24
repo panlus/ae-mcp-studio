@@ -27,7 +27,7 @@ export function registerKeyframeTool(server, bridge) {
             })
           )
           .optional(),
-        clearExisting: z.boolean().optional(),
+        clearExisting: z.boolean().optional().describe("Set and copy replace existing keys by default. Set resets coincident key labels and interpolation on replacement. Use false to merge. To remove all keys use action=clear, never an empty keys array."),
         bezier: bezierSchema.optional().describe("Cubic-Bezier [x1,y1,x2,y2] or preset name (preferred over dense keyframes)."),
         preset: z.string().optional(),
         interpolation: z.enum(["linear", "bezier", "hold"]).optional(),

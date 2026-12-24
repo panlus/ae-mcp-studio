@@ -97,7 +97,9 @@ function AEMCP_STUDIO_runFile(reqPath) {
         }
 
         var isReadOnly = !!AEMCP_STUDIO.readOnlyOps[req.op];
-        if (!isReadOnly && req.undo !== false) {
+        // Saving is not undoable. Opening a file changes the active project's undo stack.
+        var fileOp = req.op === "project_open" || req.op === "project_save" || req.op === "project_snapshot_prep";
+        if (!fileOp && !isReadOnly && req.undo !== false) {
             var undoLabel = req.undoName ? String(req.undoName) : ("AE MCP Studio: " + req.op);
             app.beginUndoGroup(undoLabel);
             undoActive = true;
@@ -127,6 +129,7 @@ function AEMCP_STUDIO_runFile(reqPath) {
             file: (err && err.fileName) ? String(err.fileName) : null,
             sourceLine: (err && err._sourceLine) ? String(err._sourceLine) : null
         };
+        if (req && req.op !== "__eval" && err && err.details) errObj.details = err.details;
         return JSON.stringify({
             ok: false,
             error: errObj,

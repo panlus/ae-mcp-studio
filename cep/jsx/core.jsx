@@ -140,6 +140,39 @@ AEMCP_STUDIO.withDialogsUnsuppressed = function (fn) {
     }
 };
 
+/* Never look up a failed addition by name or index: both can identify an
+ * older sibling. Only the handle returned by this add is eligible for removal. */
+AEMCP_STUDIO.withNewItem = function (add, configure, count, afterRemove) {
+    var item, info, err, before;
+    if (count) {
+        try { before = count(); } catch (eCount) {}
+    }
+    try {
+        item = add();
+        if (!item) throw new Error("AE returned no reference for the new item");
+        return configure(item);
+    } catch (cause) {
+        info = { recovery: "incomplete" };
+        if (item) {
+            try { info.name = item.name; } catch (eName) {}
+            try { info.index = item.propertyIndex || item.index; } catch (eIndex) {}
+            try {
+                item.remove();
+                if (afterRemove) afterRemove();
+                info.recovery = "restored";
+            } catch (eRemove) { info.cleanupError = String(eRemove); }
+        } else if (before !== undefined) {
+            try { if (count() === before) info.recovery = "unchanged"; } catch (eCheck) {}
+        }
+        var msg = cause && cause.message ? cause.message : String(cause);
+        if (info.recovery === "restored") msg += ". Removed the new item.";
+        if (info.recovery === "incomplete") msg += ". Addition uncertain. Inspect the target before retrying.";
+        err = new Error(msg);
+        err.details = info;
+        throw err;
+    }
+};
+
 AEMCP_STUDIO.findComp = function (ref) {
     var i, item;
     if (ref === undefined || ref === null || ref === "") {

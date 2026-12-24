@@ -57,11 +57,103 @@ AEMCP_STUDIO.registerOp("scene3d_renderer_set", function (args) {
     return { comp: comp.name, renderer: comp.renderer, available: avail };
 }, false);
 
+/* A 3D write may finish with only some properties applied. Preserve the
+ * operation's normal result fields for both direct MCP calls and batches. */
+AEMCP_STUDIO.sceneWriteResult = function (op, result) {
+    if (!result || result.ok === false) return result;
+    var message, partial = false;
+    if (op === "scene3d_camera_set" || op === "scene3d_light_set" || op === "scene3d_material_set") {
+        if (result.skipped && result.skipped.length) {
+            message = result.skipped.length + " 3D parameter(s) failed. Inspect skipped before retrying.";
+            partial = result.updated && result.updated.length > 0;
+        }
+    } else if (op === "scene3d_link_camera" || op === "scene3d_hybrid_precomp") {
+        var camera = op === "scene3d_link_camera" ? result : result.linkedCamera;
+        if (camera && camera.expressionErrors && camera.expressionErrors.length) {
+            message = "Camera or light expressions failed. Inspect existing links before retrying.";
+            partial = true;
+        }
+    } else if (op === "mogrt_export" && result.exported === false) {
+        message = "AE did not export the motion graphics template.";
+    } else if (op === "mogrt_param" && result.added === false) {
+        message = "AE did not add the parameter to the motion graphics template.";
+    }
+    if (message) {
+        result.ok = false;
+        result.code = "SCENE_WRITE_FAILED";
+        result.status = partial ? "partial" : "failed";
+        result.message = message;
+    }
+    return result;
+};
+
+AEMCP_STUDIO.setSceneParams = function (op, args, lyr, groupName, map) {
+    var light = op === "scene3d_light_set", material = op === "scene3d_material_set";
+    var src = args.params === undefined ? args : args.params;
+    if (!src || typeof src !== "object" || AEMCP_STUDIO.isArray(src)) throw new Error("Expected a params map");
+    var input = AEMCP_STUDIO.objKeys(src), keys = [], i, k;
+    // Raw batch steps also support flat arguments. Validate names before turning
+    // on a layer's 3D switch or changing the type of a light.
+    for (i = 0; i < input.length; i++) {
+        k = input[i];
+        if (src === args && (k === "action" || k === "comp" || k === "layer" || (light && k === "lightType"))) continue;
+        if (!map.hasOwnProperty(k)) throw new Error("Unknown " + op + " parameter '" + k + "' (no fields written)");
+        keys.push(k);
+    }
+    if (!keys.length && !(light && args.lightType)) throw new Error(op + " requires parameters");
+    var updated = [], skipped = [], converted = material && !lyr.threeDLayer;
+    if (light && args.lightType) {
+        var lt = String(args.lightType).toLowerCase();
+        if (lt === "spot") lyr.lightType = LightType.SPOT;
+        else if (lt === "parallel") lyr.lightType = LightType.PARALLEL;
+        else if (lt === "ambient") lyr.lightType = LightType.AMBIENT;
+        else if (lt === "environment") lyr.lightType = LightType.ENVIRONMENT;
+        else if (lt === "point") lyr.lightType = LightType.POINT;
+        else throw new Error("Unknown lightType: " + args.lightType);
+        updated.push("lightType");
+    }
+    if (converted) lyr.threeDLayer = true;
+    var report = { layer: lyr.name }, group, pr;
+    for (i = 0; i < keys.length; i++) {
+        k = keys[i];
+        try {
+            group = lyr.property(groupName);
+            pr = group && group.property(map[k]);
+            if (!AEMCP_STUDIO.isWritableProp(pr)) throw new Error("Property unavailable under current renderer or layer type");
+            pr.setValue(src[k]);
+            updated.push(k);
+        } catch (eSet) {
+            skipped.push({ key: k, reason: String(eSet.message || eSet) });
+        }
+    }
+    if (material || skipped.length) {
+        report.updated = updated;
+        report.skipped = skipped;
+    }
+    if (converted && !updated.length) {
+        try {
+            lyr.threeDLayer = false;
+            if (lyr.threeDLayer) throw new Error("Layer is still 3D");
+        } catch (eUndo) {
+            var failure = new Error("Could not restore the layer's 2D switch. Inspect the layer before retrying.");
+            failure.details = { recovery: "incomplete", skipped: skipped, cleanupError: String(eUndo) };
+            throw failure;
+        }
+    } else if (converted && skipped.length) {
+        report.convertedTo3D = true;
+    }
+    if (!material && !skipped.length) {
+        group = lyr.property(groupName);
+        if (light) report.intensity = group.property(map.intensity).value;
+        else report.zoom = group.property(map.zoom).value;
+    }
+    return AEMCP_STUDIO.sceneWriteResult(op, report);
+};
+
 AEMCP_STUDIO.registerOp("scene3d_camera_set", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
     if (!(lyr instanceof CameraLayer)) throw new Error("Layer '" + lyr.name + "' is not a CameraLayer");
-    var opts = lyr.property("ADBE Camera Options Group");
     var map = {
         zoom: "ADBE Camera Zoom",
         depthOfField: "ADBE Camera Depth of Field",
@@ -77,32 +169,13 @@ AEMCP_STUDIO.registerOp("scene3d_camera_set", function (args) {
         highlightThreshold: "ADBE Camera Highlight Threshold",
         highlightSaturation: "ADBE Camera Highlight Saturation"
     };
-    var keys = AEMCP_STUDIO.objKeys(args.params || args);
-    var src = args.params || args;
-    var i, k, mn, pr;
-    for (i = 0; i < keys.length; i++) {
-        k = keys[i];
-        mn = map[k];
-        if (!mn) continue;
-        pr = opts.property(mn);
-        if (pr) pr.setValue(src[k]);
-    }
-    return { layer: lyr.name, zoom: opts.property("ADBE Camera Zoom").value };
+    return AEMCP_STUDIO.setSceneParams("scene3d_camera_set", args, lyr, "ADBE Camera Options Group", map);
 }, false);
 
 AEMCP_STUDIO.registerOp("scene3d_light_set", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
     if (!(lyr instanceof LightLayer)) throw new Error("Layer '" + lyr.name + "' is not a LightLayer");
-    if (args.lightType) {
-        var lt = String(args.lightType).toLowerCase();
-        if (lt === "spot") lyr.lightType = LightType.SPOT;
-        else if (lt === "parallel") lyr.lightType = LightType.PARALLEL;
-        else if (lt === "ambient") lyr.lightType = LightType.AMBIENT;
-        else if (lt === "environment") lyr.lightType = LightType.ENVIRONMENT;
-        else lyr.lightType = LightType.POINT;
-    }
-    var opts = lyr.property("ADBE Light Options Group");
     var map = {
         intensity: "ADBE Light Intensity",
         color: "ADBE Light Color",
@@ -115,25 +188,12 @@ AEMCP_STUDIO.registerOp("scene3d_light_set", function (args) {
         shadowDarkness: "ADBE Light Shadow Darkness",
         shadowDiffusion: "ADBE Light Shadow Diffusion"
     };
-    var src = args.params || args;
-    var keys = AEMCP_STUDIO.objKeys(src);
-    var i, k, mn, pr;
-    for (i = 0; i < keys.length; i++) {
-        k = keys[i];
-        mn = map[k];
-        if (!mn) continue;
-        pr = opts.property(mn);
-        if (pr) pr.setValue(src[k]);
-    }
-    return { layer: lyr.name, intensity: opts.property("ADBE Light Intensity").value };
+    return AEMCP_STUDIO.setSceneParams("scene3d_light_set", args, lyr, "ADBE Light Options Group", map);
 }, false);
 
 AEMCP_STUDIO.registerOp("scene3d_material_set", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
-    if (!lyr.threeDLayer) lyr.threeDLayer = true;
-    var mat = lyr.property("ADBE Material Options Group");
-    if (!mat) throw new Error("Layer '" + lyr.name + "' has no Material Options");
     var map = {
         castsShadows: "ADBE Casts Shadows",
         lightTransmission: "ADBE Light Transmission",
@@ -148,28 +208,7 @@ AEMCP_STUDIO.registerOp("scene3d_material_set", function (args) {
         metal: "ADBE Metal Coefficient",
         metalness: "ADBE Metal Coefficient"
     };
-    var src = args.params || args;
-    var keys = AEMCP_STUDIO.objKeys(src);
-    var updated = [];
-    var skipped = [];
-    var i, k, mn, pr;
-    for (i = 0; i < keys.length; i++) {
-        k = keys[i];
-        mn = map[k];
-        if (!mn) continue;
-        pr = mat.property(mn);
-        if (AEMCP_STUDIO.isWritableProp(pr)) {
-            try {
-                pr.setValue(src[k]);
-                updated.push(k);
-            } catch (eSetMat) {
-                skipped.push({ key: k, reason: String(eSetMat.message || eSetMat) });
-            }
-        } else {
-            skipped.push({ key: k, reason: "Property unavailable or read-only under current renderer" });
-        }
-    }
-    return { layer: lyr.name, updated: updated, skipped: skipped };
+    return AEMCP_STUDIO.setSceneParams("scene3d_material_set", args, lyr, "ADBE Material Options Group", map);
 }, false);
 
 AEMCP_STUDIO.findFirstCamera = function (comp) {
@@ -361,7 +400,7 @@ AEMCP_STUDIO.linkCameraBetweenComps = function (opts) {
 };
 
 AEMCP_STUDIO.registerOp("scene3d_link_camera", function (args) {
-    return AEMCP_STUDIO.linkCameraBetweenComps(args);
+    return AEMCP_STUDIO.sceneWriteResult("scene3d_link_camera", AEMCP_STUDIO.linkCameraBetweenComps(args));
 }, false);
 
 AEMCP_STUDIO.registerOp("scene3d_hybrid_precomp", function (args) {
@@ -416,12 +455,12 @@ AEMCP_STUDIO.registerOp("scene3d_hybrid_precomp", function (args) {
         });
     }
 
-    return {
+    return AEMCP_STUDIO.sceneWriteResult("scene3d_hybrid_precomp", {
         masterComp: { id: masterComp.id, name: masterComp.name, renderer: masterComp.renderer },
         precomp: { id: childComp.id, name: childComp.name, renderer: childComp.renderer, numLayers: childComp.numLayers },
         precompLayer: preLayer ? { id: preLayer.id, index: preLayer.index, name: preLayer.name, collapseTransformation: !!preLayer.collapseTransformation } : null,
         linkedCamera: linkedCamera
-    };
+    });
 }, false);
 
 /* ---------------- Footage & Item Operations ---------------- */
@@ -642,22 +681,29 @@ AEMCP_STUDIO.registerOp("marker_add", function (args) {
     if (args.url !== undefined) mv.url = String(args.url);
     if (args.label !== undefined) mv.label = Number(args.label);
     mp.setValueAtTime(t, mv);
-    return { time: t, comment: mv.comment, numMarkers: mp.numKeys };
+    // The AE time base can quantize a fractional timestamp by more than the
+    // strict deletion tolerance. Return the stored time for exact round trips.
+    var k = mp.nearestKeyIndex(t);
+    return { time: mp.keyTime(k), index: k, requestedTime: t, comment: mv.comment, numMarkers: mp.numKeys };
 }, false);
 
 AEMCP_STUDIO.registerOp("marker_remove", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var mp = AEMCP_STUDIO.markerPropOf(comp, args ? args.layer : null);
-    if (args.index !== undefined && args.index !== null) {
-        mp.removeKey(Number(args.index));
-        return { removedIndex: Number(args.index), numMarkers: mp.numKeys };
+    var hasIndex = args.index !== undefined && args.index !== null;
+    var hasTime = args.time !== undefined && args.time !== null;
+    if (hasIndex === hasTime) throw new Error("marker_remove requires exactly one of 'index' or 'time'");
+    if (!mp.numKeys) throw new Error("No markers on target");
+    var k = args.index;
+    if (hasTime) {
+        if (!AEMCP_STUDIO.validNumber(args.time)) throw new Error("Invalid marker time");
+        k = mp.nearestKeyIndex(args.time);
+        // Only tolerate floating point round-off, never round to a nearby frame.
+        if (!k || !AEMCP_STUDIO.validNumber(mp.keyTime(k)) || Math.abs(mp.keyTime(k) - args.time) > 0.000001) throw new Error("No marker at " + args.time + " seconds");
     }
-    if (args.time !== undefined && args.time !== null) {
-        var k = mp.nearestKeyIndex(Number(args.time));
-        mp.removeKey(k);
-        return { removedIndex: k, numMarkers: mp.numKeys };
-    }
-    throw new Error("marker_remove requires 'index' or 'time'");
+    if (!AEMCP_STUDIO.validNumber(k) || k !== Math.floor(k) || k < 1 || k > mp.numKeys) throw new Error("Invalid marker index");
+    mp.removeKey(k);
+    return { removedIndex: k, numMarkers: mp.numKeys };
 }, false);
 
 AEMCP_STUDIO.findNearestMarker = function (mp, refTime, dir) {
@@ -826,16 +872,16 @@ AEMCP_STUDIO.registerOp("mogrt_param", function (args) {
         return { canAdd: prop.canAddToMotionGraphicsTemplate(comp) };
     }
     if (args.mode === "addAs" && typeof prop.addToMotionGraphicsTemplateAs === "function") {
-        return { added: prop.addToMotionGraphicsTemplateAs(comp, String(args.name)) };
+        return AEMCP_STUDIO.sceneWriteResult("mogrt_param", { added: prop.addToMotionGraphicsTemplateAs(comp, String(args.name)) });
     }
-    return { added: prop.addToMotionGraphicsTemplate(comp) };
+    return AEMCP_STUDIO.sceneWriteResult("mogrt_param", { added: prop.addToMotionGraphicsTemplate(comp) });
 }, false);
 
 AEMCP_STUDIO.registerOp("mogrt_export", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     if (!app.project.file) throw new Error("Save the project before exporting MOGRT");
     var ok = comp.exportAsMotionGraphicsTemplate(!!args.overwrite, args.outputPath ? String(args.outputPath) : undefined);
-    return { exported: !!ok, comp: comp.name };
+    return AEMCP_STUDIO.sceneWriteResult("mogrt_export", { exported: !!ok, comp: comp.name });
 }, false);
 
 /* ---------------- App & Batch Operations ---------------- */
@@ -914,36 +960,94 @@ AEMCP_STUDIO.registerOp("app_restart", function (args) {
     return { restartingInMs: 1200 };
 }, false);
 
+/* A successful host call can still contain failed writes. Check write
+ * operations explicitly: diagnostics such as comp_check can report existing
+ * expression errors without failing the query itself. */
+AEMCP_STUDIO.batchFailure = function (op, out) {
+    if (!out) return null;
+    AEMCP_STUDIO.sceneWriteResult(op, out);
+    if (out.ok === false) return out.message || "Operation reported failure";
+    if (op === "expression_set" && out.expressionError) return out.expressionError;
+    if (AEMCP_STUDIO.isArray(out.results)) {
+        var i, item;
+        for (i = 0; i < out.results.length; i++) {
+            item = out.results[i];
+            if (item && item.ok === false) return item.error || "Parameter write failed";
+            if (op === "panel_apply_expr_selected" && item.expressionError) return item.expressionError;
+        }
+    }
+    return null;
+};
+
 AEMCP_STUDIO.registerOp("batch_run", function (args) {
     if (!args || !AEMCP_STUDIO.isArray(args.steps) || args.steps.length === 0) {
         throw new Error("batch_run requires non-empty 'steps' array");
     }
     var onError = String(args.onError || "stop").toLowerCase();
-    var results = [];
-    var succeeded = 0;
-    var failed = 0;
-    var i, st, fn, out;
+    // These steps require their own save/restore, file verification, or restart
+    // lifecycle outside the batch's single Undo group.
+    var standalone = {
+        project_open: "ae_project(revert)", project_snapshot_prep: "ae_project(snapshot)",
+        project_save: "ae_project(save)", app_restart: "ae_app(restart)",
+        render_frame: "ae_render_visual", render_bypass_restore: "ae_render_visual"
+    };
+    var results = [], unexecuted = [];
+    var failed = 0, partial = false, unknown = false;
+    var i, st, fn, row, msg, details;
     for (i = 0; i < args.steps.length; i++) {
         st = args.steps[i];
-        try {
-            if (!st || !st.op) throw new Error("Step missing 'op'");
-            if (st.op === "batch_run") throw new Error("Nested batch_run is not allowed");
-            fn = AEMCP_STUDIO.ops[st.op];
-            if (typeof fn !== "function") throw new Error("Unknown op in batch: " + st.op);
-            out = fn(st.args || {});
-            succeeded++;
-            results.push({ index: i, op: st.op, ok: true, data: out });
-        } catch (eStep) {
-            failed++;
-            results.push({ index: i, op: st ? st.op : null, ok: false, error: String(eStep.message || eStep) });
-            if (onError !== "continue") break;
+        row = { index: i, op: st ? st.op : null };
+        if (unknown || (failed && onError !== "continue")) {
+            unexecuted.push(row);
+            continue;
         }
+        try {
+            if (!st || typeof st.op !== "string" || !st.op) throw new Error("Step missing 'op'");
+            if (st.op === "batch_run") throw new Error("Nested batch_run is not allowed");
+            if (standalone.hasOwnProperty(st.op)) {
+                throw new Error(st.op + " cannot run in a batch. Use " + standalone[st.op] + " separately.");
+            }
+            fn = AEMCP_STUDIO.ops[st.op];
+            if (!AEMCP_STUDIO.ops.hasOwnProperty(st.op) || typeof fn !== "function") {
+                throw new Error("Unknown op in batch: " + st.op);
+            }
+            row.data = fn(st.args || {});
+            msg = AEMCP_STUDIO.batchFailure(st.op, row.data);
+            row.ok = !msg;
+            row.status = msg ? (row.data.status || "partial") : "success";
+            if (msg) row.error = String(msg);
+        } catch (eStep) {
+            row.ok = false;
+            row.error = String((eStep && eStep.message) || eStep);
+            details = eStep && eStep.details;
+            if (details) row.details = details;
+            row.status = (details && details.status) || "failed";
+            if (details && details.recovery === "incomplete") row.status = "unknown";
+        }
+        if (!row.ok) {
+            failed++;
+            if (row.status === "partial") partial = true;
+            if (row.status === "unknown") unknown = true;
+        }
+        results.push(row);
     }
-    return {
+    var succeeded = results.length - failed;
+    var summary = {
+        ok: failed === 0,
+        status: "success",
         total: args.steps.length,
         executed: results.length,
         succeeded: succeeded,
         failed: failed,
+        skipped: unexecuted.length,
+        unexecuted: unexecuted,
         results: results
     };
+    if (failed) {
+        summary.status = unknown ? "unknown" : ((partial || succeeded) ? "partial" : "failed");
+        summary.code = "BATCH_FAILED";
+        summary.message = (unknown ? "Write outcome uncertain, batch stopped. " : "") + failed + " step(s) failed, " + unexecuted.length +
+            " not executed. Inspect results before retrying. Completed writes are not rolled back.";
+    }
+    return summary;
 }, false);

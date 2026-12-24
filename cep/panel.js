@@ -591,8 +591,9 @@
       if (err) {
         addLog("ERR " + job.reqObj.op + ": " + err.message, "err");
         job.reject(err);
-      } else if (data && data.ok === false) {
-        var msg = (data.error && data.error.message) ? data.error.message : "Host operation failed";
+      } else if (data && (data.ok === false || (data.data && data.data.ok === false))) {
+        var failure = data.ok === false ? data.error : data.data;
+        var msg = (failure && failure.message) ? failure.message : "Host operation failed";
         addLog("FAIL " + job.reqObj.op + ": " + msg, "warn");
         job.resolve(data);
       } else {

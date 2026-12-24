@@ -30,6 +30,7 @@ AEMCP_STUDIO.registerOp("status", function () {
         buildName: app.buildName,
         isoLanguage: app.isoLanguage,
         scriptingFileNetworkEnabled: allowFilesNetwork,
+        canSaveUntitledOnRevert: true,
         projectFile: (p && p.file) ? p.file.fsName : null,
         dirty: p ? !!p.dirty : false,
         numItems: p ? p.numItems : 0,
@@ -89,30 +90,65 @@ AEMCP_STUDIO.registerOp("project_info", function (args) {
     };
 }, true);
 
+AEMCP_STUDIO.isSnapshotFile = function (file) {
+    return !!file && /(^|[\\\/])\.ae-studio-snapshots[\\\/][^\\\/]+$|\.aes-[a-f0-9]{12}-[a-f0-9]{12}\.aepx?$/i.test(file.fsName);
+};
+
+AEMCP_STUDIO.checkProjectSource = function (p, args) {
+    if (args && args.expectedProjectFile !== undefined && args.expectedProjectFile !== (p && p.file ? p.file.fsName : null)) {
+        throw new Error("The active project changed. Recheck ae_status before retrying.");
+    }
+};
+
 AEMCP_STUDIO.registerOp("project_save", function (args) {
     var p = app.project;
+    AEMCP_STUDIO.checkProjectSource(p, args);
     if (args && args.saveAsPath) {
-        var f = AEMCP_STUDIO.ensureParentFolder(args.saveAsPath);
-        p.save(f);
-    } else {
-        if (!p.file) {
-            throw new Error("Project has never been saved. Save the .aep to a project folder or provide saveAsPath.");
+        var f = new File(args.saveAsPath);
+        if (AEMCP_STUDIO.isSnapshotFile(f) || (AEMCP_STUDIO.isSnapshotFile(p.file) && f.exists)) {
+            throw new Error("Choose a new working file outside the snapshots folder.");
         }
-        p.save();
+        p.save(AEMCP_STUDIO.ensureParentFolder(args.saveAsPath));
+    } else {
+        if (!p.file) throw new Error("Project has never been saved. Provide saveAsPath.");
+        AEMCP_STUDIO.saveProjectChecked(p);
     }
-    return {
-        file: p.file ? p.file.fsName : null,
-        dirty: !!p.dirty
-    };
+    return { file: p.file ? p.file.fsName : null, dirty: !!p.dirty };
 }, false);
+
+AEMCP_STUDIO.saveProjectChecked = function (p, saveAsPath) {
+    var dest;
+    if (p.file) {
+        if (saveAsPath) {
+            throw new Error("The project is no longer untitled. Check the current file before retrying.");
+        }
+        if (AEMCP_STUDIO.isSnapshotFile(p.file)) throw new Error("Snapshot is read-only. Save As a new working file first.");
+        dest = p.file;
+        p.save();
+    } else {
+        if (!saveAsPath || !/\.aep$/i.test(saveAsPath)) {
+            throw new Error("Untitled project has unsaved changes. Provide a new .aep saveAsPath.");
+        }
+        if (AEMCP_STUDIO.isSnapshotFile(new File(saveAsPath))) throw new Error("Save outside the snapshots folder.");
+        dest = AEMCP_STUDIO.ensureParentFolder(saveAsPath);
+        if (dest.exists) {
+            throw new Error("The requested saveAsPath already exists. Choose a new file.");
+        }
+        p.save(dest);
+    }
+    if (!p.file || p.file.fsName !== dest.fsName || p.dirty || !p.file.exists) {
+        throw new Error("AE did not confirm the save. Check the project file and save manually before retrying.");
+    }
+};
 
 AEMCP_STUDIO.registerOp("project_snapshot_prep", function (args) {
     var p = app.project;
+    AEMCP_STUDIO.checkProjectSource(p, args);
     if (!p.file) {
         throw new Error("Project has not been saved on disk yet. Please save the .aep file first so snapshot can copy without hijacking your active path.");
     }
-    if (args && args.saveFirst !== false && p.dirty) {
-        p.save();
+    if ((!args || args.saveFirst !== false) && p.dirty) {
+        AEMCP_STUDIO.saveProjectChecked(p);
     }
     return {
         file: p.file.fsName,
@@ -122,19 +158,32 @@ AEMCP_STUDIO.registerOp("project_snapshot_prep", function (args) {
 }, false);
 
 AEMCP_STUDIO.registerOp("project_open", function (args) {
-    if (!args || !args.path) {
-        throw new Error("project_open requires 'path'");
+    var f, p, savedCurrentFile;
+    try {
+        if (!args || !args.path) throw new Error("project_open requires 'path'");
+        f = new File(args.path);
+        if (!f.exists) throw new Error("Project file does not exist: " + args.path);
+        if (AEMCP_STUDIO.isSnapshotFile(f)) throw new Error("Use ae_project revert to open a working copy of the snapshot.");
+        p = app.project;
+        AEMCP_STUDIO.checkProjectSource(p, args);
+        if (p && p.dirty) {
+            if (!args.saveCurrentFirst) throw new Error("There are unsaved changes. Save them before opening another project.");
+            AEMCP_STUDIO.saveProjectChecked(p, args.saveAsPath);
+        }
+        savedCurrentFile = p && p.file ? p.file.fsName : null;
+    } catch (beforeOpen) {
+        var failure = new Error(String(beforeOpen.message || beforeOpen));
+        failure.details = { openAttempted: false };
+        throw failure;
     }
-    var f = new File(args.path);
-    if (!f.exists) {
-        throw new Error("Project file does not exist: " + args.path);
+    if (app.open) app.open(f);
+    else app.openFast(f);
+    if (!app.project || !app.project.file || (!args.verifyPathInNode && app.project.file.fsName !== f.fsName)) {
+        throw new Error("AE did not open the requested project. Check the active project before retrying.");
     }
-    if (args.saveCurrentFirst && app.project.file && app.project.dirty) {
-        app.project.save();
-    }
-    app.openFast(f);
     return {
         file: app.project.file ? app.project.file.fsName : null,
+        previousProjectFile: savedCurrentFile,
         numItems: app.project.numItems
     };
 }, false);
@@ -245,17 +294,91 @@ AEMCP_STUDIO.registerOp("comp_create", function (args) {
 
 AEMCP_STUDIO.registerOp("comp_modify", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
-    if (args.name !== undefined) comp.name = String(args.name);
-    if (args.width !== undefined) comp.width = Number(args.width);
-    if (args.height !== undefined) comp.height = Number(args.height);
-    if (args.pixelAspect !== undefined) comp.pixelAspect = Number(args.pixelAspect);
-    if (args.frameRate !== undefined) comp.frameRate = Number(args.frameRate);
-    if (args.duration !== undefined) comp.duration = Number(args.duration);
-    if (args.bgColor !== undefined) comp.bgColor = args.bgColor;
-    if (args.motionBlur !== undefined) comp.motionBlur = !!args.motionBlur;
-    if (args.workAreaStart !== undefined) comp.workAreaStart = Number(args.workAreaStart);
-    if (args.workAreaDuration !== undefined) comp.workAreaDuration = Number(args.workAreaDuration);
-    if (args.time !== undefined) comp.time = Number(args.time);
+    // Validate the whole request, including raw batch arguments, before renaming.
+    var ordered = ["name", "width", "height", "pixelAspect", "frameRate", "duration",
+        "bgColor", "motionBlur", "workAreaStart", "workAreaDuration", "time"];
+    var fields = [], before = {}, i, k, v;
+    var duration = args.duration !== undefined ? args.duration : comp.duration;
+    function inRange(n, lo, hi) {
+        return typeof n === "number" && isFinite(n) && n >= lo && n <= hi;
+    }
+    function valid(field, value) {
+        if (field === "name") return typeof value === "string" && value.length > 0;
+        if (field === "width" || field === "height") return inRange(value, 1, 30000) && Math.floor(value) === value;
+        if (field === "pixelAspect") return inRange(value, 0.01, 100);
+        if (field === "frameRate") return inRange(value, 1, 999);
+        if (field === "duration") return inRange(value, 0, 10800) && value > 0;
+        if (field === "motionBlur") return typeof value === "boolean";
+        if (field === "bgColor") {
+            return AEMCP_STUDIO.isArray(value) && value.length === 3 &&
+                inRange(value[0], 0, 1) && inRange(value[1], 0, 1) && inRange(value[2], 0, 1);
+        }
+        return inRange(value, 0, duration) && (field !== "workAreaDuration" || value > 0);
+    }
+    for (i = 0; i < ordered.length; i++) {
+        k = ordered[i];
+        v = args[k];
+        if (v === undefined) continue;
+        if (!valid(k, v)) throw new Error("Invalid comp_modify " + k + " (no fields written)");
+        fields.push(k);
+        before[k] = comp[k];
+    }
+    var fps = args.frameRate !== undefined ? args.frameRate : comp.frameRate;
+    var frame = 1 / fps, epsilon = 0.000001;
+    var moveStart = args.workAreaStart !== undefined, setLength = args.workAreaDuration !== undefined;
+    var start = moveStart ? args.workAreaStart : (comp.workAreaStart || 0);
+    if (args.duration !== undefined && duration < frame - epsilon) {
+        throw new Error("Composition must span at least one frame (no fields written)");
+    }
+    if ((moveStart && start + frame > duration + epsilon) ||
+            (setLength && (args.workAreaDuration < frame - epsilon || start + args.workAreaDuration > duration + epsilon))) {
+        throw new Error("Work area must fit the composition and span at least one frame. Supply both start and duration when moving it (no fields written)");
+    }
+    if (moveStart || setLength || args.duration !== undefined || args.frameRate !== undefined) {
+        before.workAreaStart = comp.workAreaStart;
+        before.workAreaDuration = comp.workAreaDuration;
+    }
+    try {
+        for (i = 0; i < fields.length; i++) {
+            k = fields[i];
+            if (k === "workAreaStart") {
+                // AE clamps a move beyond the old end to its last frame. Extend first,
+                // then preserve the previous length where possible on start-only moves.
+                var oldLength = comp.workAreaDuration;
+                if (start + comp.frameDuration > comp.workAreaStart + oldLength + epsilon) {
+                    comp.workAreaDuration = comp.duration - comp.workAreaStart;
+                }
+                comp.workAreaStart = start;
+                var retained = Math.min(oldLength, comp.duration - comp.workAreaStart);
+                if (!setLength && Math.abs(comp.workAreaDuration - retained) > epsilon) comp.workAreaDuration = retained;
+                if (Math.abs(comp.workAreaStart - start) > comp.frameDuration / 2 + epsilon) {
+                    throw new Error("AE adjusted the requested start by more than half a frame");
+                }
+            } else if (k !== "workAreaDuration" || Math.abs(comp.workAreaDuration - args[k]) > epsilon) {
+                // AE may reject even a no-op duration assignment on the very last frame.
+                comp[k] = args[k];
+            }
+        }
+    } catch (eSet) {
+        // Re-read even the rejecting setter. Do not undo unrelated host edits.
+        var info = { compId: comp.id, failedField: k, changed: [], unknown: [], unexecuted: fields.slice(i + 1) };
+        var j, field, current;
+        // Duration, frame rate and work area setters can also change unrequested range fields.
+        for (j = 0; j < ordered.length; j++) {
+            field = ordered[j];
+            if (!before.hasOwnProperty(field)) continue;
+            try {
+                current = comp[field];
+                if (JSON.stringify(before[field]) !== JSON.stringify(current)) {
+                    info.changed.push({ field: field, before: before[field], after: current });
+                }
+            } catch (eRead) { info.unknown.push(field); }
+        }
+        info.status = info.unknown.length ? "unknown" : (info.changed.length ? "partial" : "failed");
+        var failure = new Error("comp_modify " + k + " failed: " + String(eSet) + ". Check changed fields before retrying.");
+        failure.details = info;
+        throw failure;
+    }
     return {
         id: comp.id,
         name: comp.name,
@@ -263,6 +386,8 @@ AEMCP_STUDIO.registerOp("comp_modify", function (args) {
         height: comp.height,
         frameRate: comp.frameRate,
         duration: comp.duration,
+        workAreaStart: comp.workAreaStart,
+        workAreaDuration: comp.workAreaDuration,
         time: comp.time
     };
 }, false);
