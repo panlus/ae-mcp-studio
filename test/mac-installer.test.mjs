@@ -9,6 +9,15 @@ import { createHash } from "node:crypto";
 const rel = "Contents/Resources/studio";
 const put = (p, s) => { fs.mkdirSync(join(p, ".."), { recursive: true }); fs.writeFileSync(p, s); };
 const get = p => fs.readFileSync(p, "utf8");
+// The fixture contains only regular files. Avoid the Windows Node 22.24
+// cpSync crash on recursive copies with non-ASCII paths.
+function copyFixture(src, dst) {
+  fs.mkdirSync(dst);
+  for (const item of fs.readdirSync(src, { withFileTypes:true })) {
+    const copy = item.isDirectory() ? copyFixture : fs.copyFileSync;
+    copy(join(src, item.name), join(dst, item.name));
+  }
+}
 const start = { 10:null, 11:{type:"integer",value:"0"}, 12:{type:"boolean",value:"1"} };
 
 function fixture(t) {
@@ -28,7 +37,7 @@ function fixture(t) {
   const opt = { home, source,
     verify(root) { assert.equal(get(join(root, "server/index.mjs")), "server"); },
     prefs:{ get:k=>prefs[k], set:(k, v)=>{ prefs[k]=v; } },
-    copy:(src,dst)=>fs.cpSync(src,dst,{recursive:true}),
+    copy:copyFixture,
     retire:file=>fs.renameSync(file,fs.mkdtempSync(join(home,"trash-")) + "/old.app")
   };
   const installed = manager(opt);
