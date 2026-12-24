@@ -4,6 +4,14 @@
 
 The main branch still reports `0.3.2`. The changes below apply to source checkouts updated after the `v0.3.2` tag.
 
+### Project safeguards · 2026-12-24
+
+- Keyframe, mask and audio envelope writes validate inputs first. If a write fails, the tool attempts to restore affected tracks and reports whether the original values and easing were verified. Replacing keys clears old interpolation, tangents and labels at matching times.
+- Batches report failed parameters and skipped steps. They stop if recovery is uncertain. Run project saves, snapshots, restores, frame renders and restarts separately. Failed creation attempts clean up newly added objects where their identity is known.
+- Snapshot restores open a separate working copy. Select an exact snapshot ID, filename or path. Snapshots support Chinese labels and distinct revisions created within the same second. Use Save As to edit a snapshot opened directly in AE.
+- Composition edits support frame rates up to 999 fps and return the actual work area. Marker creation returns the time stored by AE, including negative times. Use that time or the marker index for deletion.
+- On Windows, 97 offline tests passed and 3 were skipped. Separate checks covered ES3 parsing and AE 2027 (27.0x78), including rollback, snapshot recovery and a six-frame animation preview.
+
 ### Setup and diagnostics · 2026-12-08
 
 - The panel uses the native CEP runtime supplied by After Effects. Source installations no longer require a separate download of `CSInterface.js`.
