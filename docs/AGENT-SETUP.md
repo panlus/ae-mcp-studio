@@ -1,14 +1,18 @@
 # 用 AI 助手安装和更新 AE MCP Studio
 
-**先打开本地 AI 助手，复制适合你系统的整段提示词。** 助手需要能在电脑上执行命令，并支持本地 stdio MCP 服务。可从 DeepSeek Harness（DSH）、MiniMax Code、WorkBuddy、Cursor、Claude Code、Codex 或 Antigravity 等客户端中选择具备这些能力的版本。
+**Windows x64 已拿到 0.4.0 安装包时**，先运行 `AE-MCP-Studio-0.4.0-win-x64.exe`。安装完成页和 AE 面板都有「复制 AI 接入指令」。把它交给支持本地 stdio MCP 的客户端，按需重启、信任 `ae-studio` 并新建会话。用 `ae_status` 核对连接、版本和当前工程。此方式无需再运行下方的源码安装脚本。
 
-这是 `main` 分支的源码部署流程。当前仍显示 0.3.2，原 v0.3.2 标签中没有本页介绍的更新脚本。安装脚本负责面板、依赖和工艺手册，客户端配置由 AI 助手按实际环境完成。
+在 WorkBuddy 的用户级接入测试中，配置文件为 `%USERPROFILE%\.workbuddy\mcp.json`。合并现有配置，保留其余服务。需要手动接入时，在安装完成页点「复制 MCP 配置」，保留其中的 `runtime\node.exe`、`--no-global-search-paths` 和 `server\index.mjs` 路径。切换安装目录后应重新复制。
+
+**选择源码部署时**，按操作系统复制下方提示词。助手需要能执行本地命令并支持 stdio MCP。
+
+以下流程使用 `main` 分支。原 v0.3.2 标签没有更新脚本。旧版迁移、安装版修复与卸载见[中文使用指南](GUIDE.zh-CN.md#15-更新与卸载)。
 
 请先安装 Adobe After Effects（推荐 2025 或更高版本）。Windows 11 上的 AE 2027（`27.0x78`）已实测属性寻址、关键帧、面板权限提示和联系表。AE 2024（`24.2.1`）有项目试用记录。macOS 脚本尚待真机验证。
 
 [手动安装与使用指南](GUIDE.zh-CN.md) · [更新日志](../CHANGELOG.md)
 
-## 一、Windows 首次部署提示词
+## 一、Windows 源码首次部署提示词
 
 ````text
 请帮我在 Windows 上安装 AE MCP Studio 的 main 分支并接入当前 AI 客户端。请直接操作，需要我点选时告诉我菜单和按钮名称。
@@ -104,7 +108,7 @@
 请帮我更新 AE MCP Studio，并用简短的中文说明结果。
 
 1. 从当前 MCP 配置的 server/index.mjs 路径定位仓库。核对安装目录、Git 远程地址和当前分支。确认 Node.js 至少是 20.9.0（推荐 22 或 24）、npm 和 Git 可用。
-2. 如果使用 ZIP 或旧标签、缺少更新脚本、存在本地改动，先保留原目录和旧版 library/user 内容，说明情况并给出适合当前安装方式的更新步骤。新版使用个人目录保存片段和素材来源，切换目录前确认迁移结果。请勿对独立运行验证包执行 git pull 或 npm install。
+2. 如果使用 ZIP 或旧标签、缺少更新脚本、存在本地改动，先保留原目录和旧版 library/user 内容，说明情况并给出适合当前安装方式的更新步骤。新版使用个人目录保存片段和素材来源，切换目录前确认迁移结果。独立安装版请运行新版安装程序，在原目录升级。请勿对安装目录或独立运行验证包执行 git pull 或 npm install。
 3. 在有更新脚本且工作树干净的 main 分支，按平台执行以下命令之一。
    - Windows 用 `powershell -ExecutionPolicy Bypass -File .\scripts\update.ps1`
    - macOS 用 `bash ./scripts/update.sh`

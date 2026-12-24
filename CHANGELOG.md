@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
-The main branch still reports `0.3.2`. The changes below apply to source checkouts updated after the `v0.3.2` tag.
+### Windows x64 setup
+
+- Run `AE-MCP-Studio-0.4.0-win-x64.exe` for a per-user installation with its own Node.js runtime. The installer and the AE panel can copy the setup prompt or the MCP configuration for your client.
+- Uninstall any Windows build labelled `Internal` first. To move from a source setup, keep the old folder and opt in to switching the CEP and skill links. Import old snippets and asset settings from the Start menu.
+- The installer checks the packaged server version and includes [third-party notices and source information](THIRD_PARTY_NOTICES.md). FFmpeg and ffprobe remain external. macOS continues to use the source installation.
 
 ### Long jobs and verified renders · 2026-12-25
 
@@ -33,7 +37,7 @@ The main branch still reports `0.3.2`. The changes below apply to source checkou
 
 ### Windows installer, MCP setup and panel updates · 2026-12-25
 
-- `npm run build:win-installer` builds a bilingual, per-user Windows x64 installer for internal testing. It bundles Node.js and supports in-place repair, upgrades, legacy data import and uninstall.
+- `npm run build:win-installer` builds the bilingual Windows x64 installer from the production lockfile. It bundles Node.js and supports in-place repair, upgrades, legacy data import and uninstall.
 - Copy an AI setup prompt or MCP configuration from the installer or AE panel. Both use the actual installation paths and leave client settings unchanged.
 - The panel checks stable GitHub releases and offers update steps for standalone, Git and source ZIP installations. Users run downloaded installers themselves. The original `v0.3.2` tag has no update notices.
 

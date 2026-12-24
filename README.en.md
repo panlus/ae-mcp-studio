@@ -11,9 +11,9 @@ An MCP server + CEP panel for professional motion design: build comps, animate, 
 >
 > ![contact sheet](docs/media/contact-sheet.jpg)
 
-**Version scope**　The `main` branch still reports 0.3.2. The Windows x64 installer, panel setup shortcuts and update notices are [unreleased changes on main](CHANGELOG.md#unreleased). The original `v0.3.2` tag has no update notices. Check manually for the first upgrade.
+**0.4.0 · Windows x64**　You only need `AE-MCP-Studio-0.4.0-win-x64.exe`. If you have the installer, follow [Quick start](#quick-start). Check the assets on [GitHub Releases](https://github.com/panlus/ae-mcp-studio/releases) for public availability. On macOS, use the source setup. See the [changelog](CHANGELOG.md).
 
-On the current source branch, `ae_keyframe(get)` returns separate timelines and static values for separated Position. List the effect instance before editing it. Check [property paths and error details](docs/PROPERTY-PATHS.md#reading-and-editing-properties) before retrying.
+`ae_keyframe(get)` returns separate timelines and static values for separated Position. List the effect instance before editing it. Check [property paths and error details](docs/PROPERTY-PATHS.md#reading-and-editing-properties) before retrying.
 
 Tests on Windows 11 with AE 2027 (`27.0x78`) covered property lookup, keyframes, the panel’s permission indicator and contact sheets. AE 2024 (`24.2.1`) has been used in a project. The macOS scripts still need testing on hardware.
 
@@ -51,9 +51,16 @@ The AI client connects to a local Node server over stdio or Streamable HTTP. The
 
 ## Quick start
 
-> For AI-assisted setup, copy the prompt for your platform from the [Chinese setup guide](docs/AGENT-SETUP.md). The assistant needs access to your local terminal and support for local MCP servers.
+> For AI-assisted source setup, copy the prompt for your platform from the [Chinese setup guide](docs/AGENT-SETUP.md). The assistant needs access to your local terminal and support for local MCP servers.
 
-**Windows x64 installer · Internal testing**　The installer bundles Node.js. Choose **Copy AI setup prompt** or **Copy MCP config** on the final installer page. You can also reopen the AE panel later to copy either one. Apply the configuration in your client. Click the panel version to check for updates. Git and source ZIP installs get instructions specific to their source. For a standalone install, download and run the installer yourself.
+**Windows x64 installer**
+
+1. Save your project and close AE and any AI client using the tool. If you have an `Internal` test build, uninstall it in Windows Settings → Apps → Installed apps first. Keep your old source folder and snippets.
+2. Run the EXE. It includes Node.js and defaults to `%LOCALAPPDATA%\Programs\AE MCP Studio`. Leave the link switch unchecked for a fresh installation. Select it to switch the panel and skill from an existing source installation.
+3. Choose **Copy AI setup prompt** and paste it into your AI client to update `ae-studio`. Restart and trust the service if prompted. The panel also offers **Copy MCP config**.
+4. Restart AE, enable **Preferences → Scripting & Expressions → Allow Scripts to Write Files and Access Network** and keep **Window → Extensions → AE MCP Studio** open. Ask the assistant to run `ae_status` and confirm the project.
+
+Choose **AE MCP Studio → Verify Installation** in the Start menu to check the installed files and runtime. Click the panel version for updates. The original v0.3.2 tag requires a manual first upgrade.
 
 Before repair, upgrade or removal, save your project and close AE and any AI clients using this installation. If setup is interrupted or files are in use, close those apps and rerun the same installer in the original directory. To import older data, open **导入旧版数据** (Import legacy data) from the Start menu. Enter or drag in the old folder if prompted, review the preview and press Y to confirm.
 
@@ -75,7 +82,7 @@ cd ae-mcp-studio
 
 The script installs dependencies as needed, enables CEP `PlayerDebugMode` and links the CEP panel and agent craft guide. Keep the installation directory in place. The current source uses AE’s native CEP runtime directly, so you can skip the `CSInterface.js` download. Restart AE, open **Window → Extensions → AE MCP Studio** and keep the panel open.
 
-The script prints sample MCP settings. In stdio mode, the client starts the server on demand. For JSON clients that use `mcpServers`, replace the example path with the actual absolute path and merge `ae-studio` into the existing server list.
+**Source configuration example**　For the Windows installer, use the configuration copied from the wizard or panel and retain the full path to the bundled Node.js runtime. In stdio mode, the client starts the server on demand. For JSON clients that use `mcpServers`, replace the example path with the actual absolute path and merge `ae-studio` into the existing server list.
 
 ```json
 {
@@ -133,7 +140,7 @@ npm test                     # unit + MCP handshake + JSX lexical checks
 node scripts/aerender-frames-smoke.mjs <project.aep> <comp> 0 0.5   # aerender frame path, no AE GUI needed
 ```
 
-On Windows x64, maintainers can run `npm run build:win-runtime` to create a standalone test ZIP. To build the installer for internal testing from `main`, use Git, Node.js 24, npm and Inno Setup 6, then run `npm run build:win-installer` from the repository root. A fresh checkout builds dependencies from the lockfile.
+To build the Windows x64 installer, use Git, Node.js 24, npm and Inno Setup 6 and run `npm run build:win-installer`. Maintainers can also build a standalone test ZIP with `npm run build:win-runtime`. See [third-party notices and source information](THIRD_PARTY_NOTICES.md).
 
 JSX changes hot-reload from the panel (**Reload JSX**) or via `ae_project(action="reload_jsx")`. Server changes need an MCP client restart. Architecture and release history (Chinese): [docs/ROADMAP.md](docs/ROADMAP.md).
 

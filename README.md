@@ -12,9 +12,9 @@
 >
 > ![contact sheet](docs/media/contact-sheet.jpg)
 
-**版本范围**　`main` 仍显示 0.3.2，Windows x64 安装程序和面板接入、更新提醒均为[主分支未发布功能](CHANGELOG.md#unreleased)。`v0.3.2` 原标签没有自动提醒，首次升级需手动查看更新。
+**0.4.0 · Windows x64**　安装只需 `AE-MCP-Studio-0.4.0-win-x64.exe`。已拿到安装包可直接按[快速开始](#快速开始)操作。公开下载以 [GitHub Releases](https://github.com/panlus/ae-mcp-studio/releases) 中实际列出的文件为准。macOS 仍使用源码部署。见[版本变化](CHANGELOG.md)。
 
-源码版查询分离后的「位置」会按轴返回关键帧和静态值。调整效果前先让 AI 列出当前实例的参数。写入失败时可查看[属性和脚本错误的处理方法](docs/GUIDE.zh-CN.md#检查位置和效果参数)。
+查询分离后的「位置」会按轴返回关键帧和静态值。调整效果前先让 AI 列出当前实例的参数。写入失败时可查看[属性和脚本错误的处理方法](docs/GUIDE.zh-CN.md#检查位置和效果参数)。
 
 Windows 11 上的 AE 2027（`27.0x78`）已实测属性寻址、关键帧、面板权限提示和联系表。AE 2024（`24.2.1`）有项目试用记录。macOS 脚本尚待真机验证。
 
@@ -50,9 +50,16 @@ Windows 11 上的 AE 2027（`27.0x78`）已实测属性寻址、关键帧、面�
 
 ## 快速开始
 
-> **希望由 AI 协助安装？** 打开[部署与更新指南](docs/AGENT-SETUP.md)，按系统复制提示词给能执行本机命令、支持本地 MCP 的 AI 助手。
+> **希望由 AI 协助部署源码？** 打开[部署与更新指南](docs/AGENT-SETUP.md)，按系统复制提示词给能执行本机命令、支持本地 MCP 的 AI 助手。
 
-**Windows x64 独立版 · 内部验证**　独立版内置 Node.js，可先安装，稍后再接入客户端。安装完成页和 AE 面板均可「复制 AI 接入指令」或「复制 MCP 配置」。点击面板版本号可检查更新，按安装来源查看[更新指引](docs/GUIDE.zh-CN.md#15-更新与卸载)。下载后请自行运行安装包。
+**Windows x64 安装包**
+
+1. 保存工程，关闭 AE 和正在使用该工具的客户端。如装过 `Internal` 测试版，先从 Windows「已安装的应用」卸载它。保留旧源码目录和个人片段。
+2. 运行 EXE，默认安装到 `%LOCALAPPDATA%\Programs\AE MCP Studio`，内置 Node.js。首次安装保持默认选项。已有源码版、想切到安装版时才勾选「允许切换已识别的 AE MCP Studio 面板与技能链接」。
+3. 在完成页点「复制 AI 接入指令」，交给客户端更新 `ae-studio`。按提示重启客户端并信任该服务。也可从面板复制配置。
+4. 重启 AE，勾选「首选项 → 脚本和表达式 → 允许脚本写入文件和访问网络」。打开并保持「窗口 → 扩展 → AE MCP Studio」，请助手调用 `ae_status`，核对工程后开始创作。
+
+开始菜单的「AE MCP Studio → 检测安装」可检查程序文件、面板链接和内置运行环境。导入旧片段、修复与卸载见[使用指南](docs/GUIDE.zh-CN.md#15-更新与卸载)。v0.3.2 原标签用户需手动更新。
 
 **手动安装源码**　准备 Git、Node.js 20.9.0 或以上版本（推荐 22 或 24）、npm 和 After Effects（推荐 2025 或更高版本）。在 AE 的「首选项 → 脚本和表达式」中勾选「允许脚本写入文件和访问网络」（`Allow Scripts to Write Files and Access Network`）。
 
@@ -72,7 +79,7 @@ cd ae-mcp-studio
 
 脚本按需安装依赖、打开 CEP 调试模式（`PlayerDebugMode`），并链接面板和 AI 工艺手册。`main` 直接使用 AE 内置 CEP 接口，无需下载 `CSInterface.js`。请保留安装目录，重启 AE 后打开「窗口 → 扩展 → AE MCP Studio」，使用期间保持面板打开。
 
-安装脚本会打印配置示例。使用本地 `stdio` 时，客户端会按需启动服务。以下示例适用于采用 `mcpServers` 的 JSON 配置。请将示例路径改为实际的绝对路径，将 `ae-studio` 合并到已有服务列表中。其他格式见 [AI 辅助部署指南](docs/AGENT-SETUP.md)。
+**源码版配置示例**　Windows 安装版请直接使用完成页或面板复制的配置，保留内置 Node.js 的完整路径。使用本地 `stdio` 时，客户端会按需启动服务。以下示例适用于采用 `mcpServers` 的 JSON 配置。请将示例路径改为实际的绝对路径，将 `ae-studio` 合并到已有服务列表中。其他格式见 [AI 辅助部署指南](docs/AGENT-SETUP.md)。
 
 ```json
 {
@@ -124,7 +131,7 @@ npm test                     # 单元测试 + MCP 握手 + JSX 词法检查
 node scripts/aerender-frames-smoke.mjs <project.aep> <comp> 0 0.5   # 不开 AE 界面测试 aerender 出帧通路
 ```
 
-Windows x64 维护者可用 `npm run build:win-runtime` 构建独立运行验证包。构建内部验证版安装程序需 Inno Setup 6，运行 `npm run build:win-installer`。详见[构建说明](docs/ROADMAP.md#5-版本沿革与验证范围)。
+Windows x64 维护者使用 Git、Node.js 24、npm 和 Inno Setup 6，运行 `npm run build:win-installer` 生成安装程序。另有 `npm run build:win-runtime` 用于独立运行验证。见[构建说明](docs/ROADMAP.md#5-版本沿革与验证范围)和[第三方材料](THIRD_PARTY_NOTICES.md)。
 
 修改 JSX 后可在面板点击 **Reload JSX** 或调用 `ae_project(action="reload_jsx")` 热重载。修改服务端代码后需重启 MCP 客户端连接。架构与版本沿革（中文）：[docs/ROADMAP.md](docs/ROADMAP.md)。
 
