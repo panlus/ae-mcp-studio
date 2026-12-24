@@ -98,7 +98,9 @@ for (const [name,action] of [["检测安装","check"],["导入旧版数据","mig
     'set "NODE_PATH="','set "NODE_OPTIONS="','set "AE_STUDIO_LEGACY_DIR=%~1"',
     'if not exist "%~dp0runtime\\node.exe" (echo 缺少运行环境，请重新运行安装包修复。 / Bundled runtime missing; re-run the installer to repair.& pause & exit /b 1)',
     '"%~dp0runtime\\node.exe" --no-global-search-paths "%~dp0scripts\\installer\\maintain.cjs" '+action+' "%~dp0." -',
-    'set "result=%errorlevel%"',"pause","exit /b %result%",""
+    'set "result=%errorlevel%"',
+    ...(action === "check" ? ['if not "%result%"=="0" echo 请核对上述失败项、内置 Node 与程序文件，必要时修复安装。 / Check the failure above, bundled Node and program files. Repair if needed.'] : []),
+    "pause","exit /b %result%",""
   ].join("\r\n"));
 }
 const files = {};

@@ -116,7 +116,7 @@ test("ae_status diagnostics reports scripting permission off, version mismatch, 
     connected: true,
     bridgeError: null,
     health: { version: "0.3.2", jsxStatus: { loadErrors: [] } },
-    hostStatus: { studioVersion: "0.3.2", scriptingFileNetworkEnabled: true, loadErrors: [] },
+    hostStatus: { aeVersion: "27", projectAvailable: true, projectFile: null, studioVersion: "0.3.2", scriptingFileNetworkEnabled: true, loadErrors: [] },
     dialogs: { dialogs: [] },
     envTools: { aerender: "C:/AE/aerender.exe", ffmpeg: null }
   });

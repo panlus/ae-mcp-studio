@@ -81,6 +81,8 @@ cd ae-mcp-studio
 
 也可运行 `npm run start:http` 使用 Streamable HTTP，地址为 `http://127.0.0.1:47930/mcp`。
 
+**单开 AE 的连接检查**　调用 `ae_status`。只有面板可达时 `connected` 才为真。查看 `diagnostics.projectConfirmed` 确认本次是否读到工程，再看 `ready` 和 `diagnostics.issues`。面板显示上次读取结果，切换工程后请重新查询。[故障定位与记录](docs/GUIDE.zh-CN.md#单开-ae-连接诊断)
+
 **首次验证**　完全退出并重新打开 AI 客户端，在 AE 中打开一个合成。等面板显示「就绪 / READY」后，发给助手下面这段话。
 
 > 请先调用 `ae_status`，读取当前合成的名称、分辨率、时长和图层数。确认后新建一个 5 秒的独立合成，画一个圆，在第 0 秒和第 4 秒各设置一个原生贝塞尔位置关键帧，让圆从左向右移动，起步和停止都有缓动。请用 `ae_render_visual` 输出第 0、2、4 秒的联系表，告诉我图片路径。保留原合成不变，不要自动保存工程。

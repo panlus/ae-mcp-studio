@@ -97,6 +97,7 @@
       font-family: var(--mono);
     }
     .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    #vHost, #vJsx { white-space: normal; overflow-wrap: anywhere; }
     .pill.ok .dot { background: var(--ok); }
     .pill.busy .dot { background: var(--warn); }
     .pill.err .dot { background: var(--err); }
@@ -673,7 +674,7 @@
     </div>
 
     <div class="micro-footer">
-      <span id="footerToast" class="footer-toast">ready</span>
+      <span id="footerToast" class="footer-toast"></span>
       <span class="sig">by panlusJing</span>
     </div>
   </div>

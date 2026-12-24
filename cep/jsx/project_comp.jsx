@@ -31,6 +31,7 @@ AEMCP_STUDIO.registerOp("status", function () {
         isoLanguage: app.isoLanguage,
         scriptingFileNetworkEnabled: allowFilesNetwork,
         canSaveUntitledOnRevert: true,
+        projectAvailable: !!p,
         projectFile: (p && p.file) ? p.file.fsName : null,
         dirty: p ? !!p.dirty : false,
         numItems: p ? p.numItems : 0,

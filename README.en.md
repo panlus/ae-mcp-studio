@@ -82,6 +82,14 @@ The script prints sample MCP settings. In stdio mode, the client starts the serv
 
 To use Streamable HTTP, run `npm run start:http` and connect to `http://127.0.0.1:47930/mcp`.
 
+**Single-instance connection check**　Run `ae_status`. `connected` confirms the CEP panel responded. `diagnostics.projectConfirmed` requires a fresh project read, including for an untitled project. Check `ready` and `diagnostics.issues` before editing. The panel shows the last read. Query again after switching projects.
+
+- If the server cannot start, run the Windows Start menu installation check. Follow its runtime or MCP handshake advice and repair missing files. This check runs independently of AE.
+- If AE is absent, start it. A missing standard user manifest warrants checking other installation locations or repairing the extension. Otherwise open **Window → Extensions → AE MCP Studio**. An unreachable panel alone cannot identify the cause.
+- For a busy panel, wait. Handle detected dialogs in AE. A timeout alone leaves the cause unknown. Check panel logs and retry. Enable **Preferences → Scripting & Expressions → Allow Scripts to Write Files and Access Network** if disabled. Repair named modules and reload JSX. Update older panels and JSX together if project confirmation is unavailable.
+- Compare server, panel and JSX versions. If the running server differs from its package on disk, restart the reported MCP client. Matching version labels cannot distinguish builds. Check `hostStatus.aeVersion`, `projectFile` and `activeComp`. No active comp is fine. Open one for composition operations.
+- Share only the returned `record` (client, request, target, elapsed milliseconds and result). Redact sensitive filenames. Never share the bridge file or token.
+
 **First test**　Fully quit and reopen the AI client. With a composition open in AE and the panel showing **READY**, send this prompt.
 
 > Call `ae_status` and report the active composition’s name, resolution, duration and layer count. Then create a separate five-second composition. Move a circle from left to right with two native Bezier position keyframes at 0 and 4 seconds, easing into and out of the motion. Use `ae_render_visual` to export a contact sheet at 0, 2 and 4 seconds. Give me the image path. Leave the original composition unchanged and keep the project unsaved.

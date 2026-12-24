@@ -133,6 +133,12 @@
       status_busy: "BUSY",
       status_jsx_err: "JSX ERR",
       status_ready: "READY",
+      pending: "CHECK PROJECT",
+      pending_host: "Panel connected, project unconfirmed. Wait for operations to finish and retry ae_status.",
+      untitled: "Untitled",
+      open_comp: "Open a composition",
+      permission_off: "PERMISSION OFF",
+      last_read: "Last read",
       endpoint_failed: "failed",
       host_connecting: "connecting…",
       jsx_loaded: "{n} loaded",
@@ -143,7 +149,7 @@
       perm_off: "Disabled (Action Required)",
       perm_unknown: "checking…",
       perm_banner: "⚠ Script file/network access is OFF. Enable Preferences → Scripting & Expressions → \"Allow Scripts to Write Files and Access Network\", then click Reload JSX.",
-      toast_ready: "ready",
+      toast_ready: "",
       no_desc: "No description",
       no_snippets: "No snippets match.",
       lib_toast: "Library: {n} snippets",
@@ -226,10 +232,16 @@
       btn_cancel: "取消",
       btn_scan_comp: "扫描当前合成",
       comp_search_ph: "筛选图层 / 表达式代码...",
-      status_no_port: "端口冲突",
+      status_no_port: "端口未连接",
       status_busy: "执行中",
       status_jsx_err: "JSX 异常",
       status_ready: "就绪",
+      pending: "工程待确认",
+      pending_host: "面板已连接，工程待确认。请等待操作结束后重试 ae_status。",
+      untitled: "未保存工程",
+      open_comp: "请打开合成",
+      permission_off: "权限关闭",
+      last_read: "上次读取",
       endpoint_failed: "启动失败",
       host_connecting: "连接中…",
       jsx_loaded: "已加载 {n} 个",
@@ -240,7 +252,7 @@
       perm_off: "未开启（请先勾选）",
       perm_unknown: "检测中…",
       perm_banner: "⚠ 尚未开启 AE 脚本写入权限：请前往「首选项 → 脚本和表达式」勾选「允许脚本写入文件和访问网络」，然后点击下方「重载 JSX」。",
-      toast_ready: "就绪",
+      toast_ready: "",
       no_desc: "暂无说明",
       no_snippets: "没有匹配的片段。",
       lib_toast: "片段库：共 {n} 个片段",
@@ -344,6 +356,7 @@
   var totalCalls = 0;
 
   var hostInfo = { aeVersion: null, modules: [], loadErrors: [], scriptingFileNetworkEnabled: null };
+  var lastProject = null;
   var jsxLoaded = false;
 
   var queue = [];
@@ -402,6 +415,9 @@
       } else if (hostInfo.loadErrors && hostInfo.loadErrors.length > 0) {
         pill.className = "pill err";
         statusText.textContent = t("status_jsx_err");
+      } else if (hostInfo.scriptingFileNetworkEnabled === false || !lastProject) {
+        pill.className = "pill err";
+        statusText.textContent = t(hostInfo.scriptingFileNetworkEnabled === false ? "permission_off" : "pending");
       } else {
         pill.className = "pill ok";
         statusText.textContent = t("status_ready");
@@ -412,7 +428,11 @@
       $("vEndpoint").textContent = activePort ? ("127.0.0.1:" + activePort) : t("endpoint_failed");
     }
     if ($("vHost")) {
-      $("vHost").textContent = hostInfo.aeVersion ? ("AE " + hostInfo.aeVersion) : t("host_connecting");
+      $("vHost").textContent = !activePort ? t("host_connecting") : !lastProject || activeCall
+        ? t("pending_host")
+        : t("last_read") + " · AE " + hostInfo.aeVersion + " · " +
+          (lastProject.projectFile ? lastProject.projectFile.split(/[\\/]/).pop() : t("untitled")) +
+          " · " + (lastProject.activeComp ? lastProject.activeComp.name : t("open_comp"));
     }
     if ($("vPerm")) {
       var permEl = $("vPerm");
@@ -440,7 +460,7 @@
     if ($("vJsx")) {
       var modCount = hostInfo.modules ? hostInfo.modules.length : 0;
       var errCount = hostInfo.loadErrors ? hostInfo.loadErrors.length : 0;
-      $("vJsx").textContent = t("jsx_loaded", { n: modCount }) + (errCount ? t("jsx_err_suffix", { e: errCount }) : "");
+      $("vJsx").textContent = t("jsx_loaded", { n: modCount }) + (errCount ? t("jsx_err_suffix", { e: errCount }) + " " + hostInfo.loadErrors.map(function (e) { return e.module || "?"; }).join(", ") : "");
     }
     if ($("vQueue")) {
       if (activeCall) {
@@ -509,13 +529,22 @@
     }
   }
 
-  function bootstrapHostJsx(cb) {
+  function bootstrapHostJsx(cb, isTimedOut) {
     var loader = "$.evalFile(" + JSON.stringify(hostJsxPath) + ");";
     evalRaw(loader, function (err, res) {
       if (err) return cb(err);
       if (res === "EvalScript error.") {
         return cb(new Error("EvalScript error loading host.jsx"));
       }
+      if (isTimedOut()) return cb(new Error("Host load timed out"));
+      // The status operation itself may be in a failed module.
+      try {
+        var report = JSON.parse(res);
+        if (report && Array.isArray(report.loadErrors)) {
+          hostInfo.modules = report.modules || [];
+          hostInfo.loadErrors = report.loadErrors;
+        }
+      } catch (_) { /* Older loaders may not return a report. */ }
       jsxLoaded = true;
       cb(null, res);
     });
@@ -555,7 +584,7 @@
               if (bootErr) return finish(bootErr);
               if (isTimedOut()) return finish(new Error("Request timed out while loading host.jsx"));
               invoke(false);
-            });
+            }, isTimedOut);
           }
           return finish(new Error("ExtendScript host error (" + raw + ")"));
         }
@@ -585,6 +614,16 @@
       startedAt: Date.now(),
       timedOut: false
     };
+    var readingStatus = job.kind === "reload" || job.reqObj.op === "status";
+    if (readingStatus) {
+      lastProject = null;
+      hostInfo.scriptingFileNetworkEnabled = null;
+    }
+    if (job.kind === "reload") {
+      jsxLoaded = false;
+      hostInfo.modules = [];
+      hostInfo.loadErrors = [];
+    }
     totalCalls++;
     updateUI();
 
@@ -592,6 +631,7 @@
     var timedOut = false;
     var timer = setTimeout(function () {
       timedOut = true;
+      lastProject = null;
       if (activeCall && activeCall.id === jobId) activeCall.timedOut = true;
       var err = new Error("ExtendScript timeout after " + job.timeoutMs + "ms (op=" + job.reqObj.op + "). AE may still be running; the queue waits for its callback.");
       addLog(err.message, "warn");
@@ -610,6 +650,13 @@
       clearTimeout(timer);
       if (activeCall && activeCall.id === jobId) {
         activeCall = null;
+      }
+      if (readingStatus && !timedOut && !err && data && data.ok && data.data) {
+        var st = data.data;
+        hostInfo = { aeVersion: st.aeVersion, modules: st.modules || [], loadErrors: st.loadErrors || [],
+          scriptingFileNetworkEnabled: st.scriptingFileNetworkEnabled };
+        if (st.aeVersion && st.projectAvailable === true &&
+            (st.projectFile === null || typeof st.projectFile === "string")) lastProject = st;
       }
       if (err) {
         addLog("ERR " + job.reqObj.op + ": " + err.message, "err");
@@ -633,17 +680,9 @@
         if (bootErr) return finishJob(bootErr);
         if (timedOut) return finishJob(new Error("Reload timed out while loading host.jsx"));
         runRequestViaTempFile({ op: "status", args: {} }, function (stErr, stRes) {
-          if (!stErr && stRes && stRes.ok && stRes.data) {
-            hostInfo.aeVersion = stRes.data.aeVersion || hostInfo.aeVersion;
-            hostInfo.modules = stRes.data.modules || [];
-            hostInfo.loadErrors = stRes.data.loadErrors || [];
-            if (stRes.data.scriptingFileNetworkEnabled !== undefined) {
-              hostInfo.scriptingFileNetworkEnabled = stRes.data.scriptingFileNetworkEnabled;
-            }
-          }
           finishJob(stErr, stRes);
         }, isTimedOut);
-      });
+      }, isTimedOut);
       return;
     }
 

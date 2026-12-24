@@ -287,7 +287,8 @@ function system(root, options = {}) {
       let result = null;
       try { result = raw ? JSON.parse(raw) : null; } catch {}
       if (!result || !result.ok || result.checks.length !== 6) {
-        const detail = result && result.error ? (" (" + result.error.stage + ": " + result.error.message + ")") : "";
+        const detail = result && result.error ? (" (" + result.error.stage + ": " + result.error.message + ") " + (result.error.advice || "")) :
+          msg(en, "：未获得有效报告，请检查内置 Node 和检测脚本或修复安装。", ": No valid report. Check bundled Node and verification script or repair installation.");
         throw Error(msg(en, "独立运行检测失败" + detail, "Standalone runtime verification failed" + detail));
       }
     },

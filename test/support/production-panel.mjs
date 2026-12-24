@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 import { repoRoot } from "./isolation.mjs";
 
 // Entire production IIFE runs unchanged; every CEP/OS dependency is an in-memory fake.
-export function panelFixture() {
+export function panelFixture({ start = false } = {}) {
   let time = 0, serial = 0, handler;
   const timers = new Map(), files = new Map(), callbacks = [], fileEvents = [];
   const elements = new Map();
@@ -18,7 +18,7 @@ export function panelFixture() {
     existsSync: p => files.has(p),
     unlinkSync(p) { files.delete(p); fileEvents.push(["unlink", p]); }
   };
-  const fakeServer = { once() { return this; }, listen() { /* no startup/bootstrap or OS socket */ }, close() {} };
+  const fakeServer = { once() { return this; }, listen(port, host, cb) { if (start) cb(); }, close() {} };
   const deps = { http: { createServer(fn) { handler = fn; return fakeServer; } }, fs: fakeFs,
     os: { tmpdir: () => "/wp00-memory" }, path: path.posix,
     crypto: { randomBytes: () => ({ toString: () => String(++serial) }) } };
@@ -35,7 +35,7 @@ export function panelFixture() {
   });
   vm.runInContext(fs.readFileSync(path.join(repoRoot, "cep/panel.js"), "utf8"), context, { filename: "cep/panel.js", timeout: 1000 });
   async function flush() { for (let i = 0; i < 12; i++) await Promise.resolve(); }
-  return { files, callbacks, fileEvents, panel: window.AEMCP_PANEL, flush,
+  return { elements, files, callbacks, fileEvents, panel: window.AEMCP_PANEL, flush,
     click(id) { elements.get(id).handlers.click(); },
     tick(ms) { time += ms; for (const [id, timer] of [...timers]) if (timer.at <= time && timers.has(id)) { timers.delete(id); timer.fn(); } },
     reply(index, result = { ok: true, data: { sentinel: "fixture" }, ms: 1 }) { callbacks[index].cb(typeof result === "string" ? result : JSON.stringify(result)); },

@@ -192,12 +192,12 @@ export async function detectAeDialogs() {
   try {
     const { stdout } = await runEncodedPs(DETECT_PS, 10000);
     const trimmed = String(stdout || "").trim();
-    if (!trimmed) return { supported: true, running: false, dialogs: [] };
+    if (!trimmed) throw new Error("Empty AE process probe response");
     const parsed = JSON.parse(trimmed);
     const dialogs = Array.isArray(parsed.dialogs) ? parsed.dialogs : parsed.dialogs ? [parsed.dialogs] : [];
     return {
       supported: true,
-      running: Boolean(parsed.running),
+      running: typeof parsed.running === "boolean" ? parsed.running : null,
       dialogs
     };
   } catch (err) {

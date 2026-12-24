@@ -1,24 +1,29 @@
+import path from "node:path";
 import fs from "node:fs";
 import { z } from "zod";
 import { detectAeDialogs, findAerender, findFfmpeg } from "../../platform/index.mjs";
 import { wrapHandler } from "./util.mjs";
 
-let SERVER_VERSION = "0.3.2";
-try {
-  const pkg = JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
-  if (pkg && pkg.version) SERVER_VERSION = String(pkg.version);
-} catch {
-  // Fallback to default version string
+const SERVER_VERSION = installedVersion() || "0.3.2";
+
+function installedVersion() {
+  try { return JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version; }
+  catch { return null; }
 }
 
-export function buildDiagnostics({ connected, bridgeError, health, hostStatus, dialogs, envTools }) {
+// Only the standard per-user registration can be checked here.
+function userPanel() {
+  if (process.platform !== "win32" || !process.env.APPDATA) return null;
+  try {
+    const manifest = fs.readFileSync(path.join(process.env.APPDATA, "Adobe/CEP/extensions/com.aemcp.studio/CSXS/manifest.xml"), "utf8");
+    return manifest.includes('ExtensionBundleId="com.aemcp.studio"') ? true : null;
+  } catch (err) { return err.code === "ENOENT" ? false : null; }
+}
+
+export function buildDiagnostics({ client = "unknown", diskVersion, panelInstalled, connected, bridgeError, health, hostStatus, dialogs, envTools }) {
   const issues = [];
   const hasDialogs = Boolean(dialogs && Array.isArray(dialogs.dialogs) && dialogs.dialogs.length > 0);
-  const scriptingPerm = hostStatus && hostStatus.scriptingFileNetworkEnabled !== undefined
-    ? hostStatus.scriptingFileNetworkEnabled
-    : (health && health.jsxStatus && health.jsxStatus.scriptingFileNetworkEnabled !== undefined
-      ? health.jsxStatus.scriptingFileNetworkEnabled
-      : null);
+  const scriptingPerm = hostStatus?.scriptingFileNetworkEnabled ?? null;
 
   const panelVersion = health && health.version ? String(health.version) : null;
   const hostVersion = hostStatus && hostStatus.studioVersion ? String(hostStatus.studioVersion) : null;
@@ -26,12 +31,37 @@ export function buildDiagnostics({ connected, bridgeError, health, hostStatus, d
     ? (panelVersion === SERVER_VERSION && (!hostVersion || hostVersion === SERVER_VERSION))
     : null;
 
+  const projectConfirmed = Boolean(connected && !bridgeError && !health?.busy && !hasDialogs &&
+    hostStatus?.aeVersion && hostStatus.projectAvailable === true &&
+    (hostStatus.projectFile === null || typeof hostStatus.projectFile === "string"));
+  if (connected && !projectConfirmed) {
+    const blocked = hasDialogs || bridgeError?.code === "BLOCKED_BY_DIALOG";
+    issues.push({
+      code: blocked ? "HOST_BLOCKED" : health?.busy ? "PANEL_BUSY" : "PROJECT_UNCONFIRMED",
+      severity: "error",
+      message: "Panel connected, project unconfirmed. 面板已连接，工程待确认。",
+      fix: blocked ? "Handle the AE dialog, then retry ae_status. 处理弹窗后重读。"
+        : health?.busy ? "Wait for the panel operation to finish, then retry ae_status. 等待当前操作完成后重读。"
+        : "Check AE and panel logs. Update older panels, reload JSX and retry ae_status. 查看面板日志，更新旧面板并重载 JSX 后重读。"
+    });
+  } else if (projectConfirmed && !hostStatus.activeComp) {
+    issues.push({ code: "NO_ACTIVE_COMP", severity: "info", message: "No active composition.",
+      fix: "Open a composition for comp operations. 操作合成前请打开合成。" });
+  }
+
   if (!connected) {
+    if (dialogs?.running === false && !dialogs.error && dialogs.supported === true) {
+      issues.push({ code: "AE_NOT_RUNNING", severity: "error", message: "AE process not detected.", fix: "Start After Effects. 请启动 AE。" });
+    }
+    if (panelInstalled === false) {
+      issues.push({ code: "USER_PANEL_MISSING", severity: "error", message: "Standard user CEP manifest missing.",
+        fix: "Check alternate installations or repair the extension. 核对其他安装位置或修复用户扩展。" });
+    }
     issues.push({
       code: "BRIDGE_DISCONNECTED",
       severity: "error",
-      message: bridgeError?.message || "Cannot connect to the AE MCP Studio CEP panel.",
-      fix: "Open After Effects, then open Window -> Extensions -> AE MCP Studio (窗口 -> 扩展 -> AE MCP Studio) and wait until the panel shows READY."
+      message: "CEP panel unreachable. Cause unconfirmed. 面板不可达，原因待确认。",
+      fix: "Check AE and open Window -> Extensions -> AE MCP Studio (窗口 -> 扩展 -> AE MCP Studio) and retry ae_status."
     });
   }
 
@@ -58,9 +88,15 @@ export function buildDiagnostics({ connected, bridgeError, health, hostStatus, d
     issues.push({
       code: "JSX_LOAD_ERRORS",
       severity: "error",
-      message: `${loadErrors.length} ExtendScript module(s) failed to load.`,
+      message: `${loadErrors.length} ExtendScript module(s) failed to load: ${loadErrors.map(e => e?.module || "unknown").join(", ")}.`,
       fix: "Check loadErrors details and click Reload JSX in the AE MCP Studio panel."
     });
+  }
+
+  if (diskVersion && diskVersion !== SERVER_VERSION) {
+    issues.push({ code: "SERVER_VERSION_CHANGED", severity: "warn",
+      message: `Running server ${SERVER_VERSION}, package on disk ${diskVersion}.`,
+      fix: `Restart MCP client / 重启客户端 ${client} and recheck ae_status.` });
   }
 
   if (versionMatch === false) {
@@ -93,7 +129,9 @@ export function buildDiagnostics({ connected, bridgeError, health, hostStatus, d
 
   const hasError = issues.some((i) => i.severity === "error");
   return {
-    ready: connected && !hasError,
+    ready: projectConfirmed && !hasError,
+    projectConfirmed,
+    userPanelManifest: panelInstalled ?? null,
     serverVersion: SERVER_VERSION,
     panelVersion,
     hostJsxVersion: hostVersion,
@@ -105,29 +143,35 @@ export function buildDiagnostics({ connected, bridgeError, health, hostStatus, d
   };
 }
 
-export function registerStatusTool(server, bridge) {
+export function registerStatusTool(server, bridge, { probeDialogs = detectAeDialogs, probePanel = userPanel } = {}) {
   server.registerTool(
     "ae_status",
     {
       description:
-        "Inspect After Effects MCP Studio connection status and environment health: CEP bridge, AE scripting write/network permission, version sync, queue state, AE version, active composition, loaded ES3 JSX modules, OS-level modal dialogs, and local aerender/ffmpeg availability.",
+        "Check ready before editing. connected only confirms panel reachability. Inspect After Effects MCP Studio connection status and environment health: CEP bridge, AE scripting write/network permission, version sync, queue state, AE version, active composition, loaded ES3 JSX modules, OS-level modal dialogs, and local aerender/ffmpeg availability.",
       inputSchema: {
         includeToolsEnv: z.boolean().optional().describe("Include aerender/ffmpeg binary paths (default true).")
       }
     },
     wrapHandler(async (args) => {
-      const dialogs = await detectAeDialogs();
+      const started = Date.now();
+      const peer = server.server?.getClientVersion?.();
+      const client = [peer?.name, peer?.version].filter(Boolean).join(" ").slice(0, 128) || "unknown";
+      const dialogs = await probeDialogs();
       let health = null;
       let hostStatus = null;
       let bridgeError = null;
 
       try {
         health = await bridge.getHealth();
-        if (!health.busy && !(dialogs.dialogs && dialogs.dialogs.length > 0)) {
+        if (health?.ok !== true || health.plugin !== "ae-mcp-studio") {
+          health = null;
+          bridgeError = { code: "INVALID_HEALTH", message: "Unexpected panel health response" };
+        } else if (!health.busy && !(dialogs.dialogs && dialogs.dialogs.length > 0)) {
           hostStatus = await bridge.callOp("status", {}, { timeoutMs: 8000, useWatchdog: true });
         }
       } catch (err) {
-        bridgeError = { code: err?.code || "BRIDGE_ERROR", message: err?.message || String(err) };
+        bridgeError = { code: err?.code || "BRIDGE_ERROR", message: health ? "Host status read failed" : "Panel health check failed" };
       }
 
       const envTools = args.includeToolsEnv === false
@@ -137,12 +181,22 @@ export function registerStatusTool(server, bridge) {
             ffmpeg: await findFfmpeg()
           };
 
-      const connected = Boolean(health && !bridgeError);
-      const diagnostics = buildDiagnostics({ connected, bridgeError, health, hostStatus, dialogs, envTools });
+      const connected = Boolean(health);
+      const diagnostics = buildDiagnostics({
+        client, diskVersion: installedVersion(), panelInstalled: connected ? null : probePanel(),
+        connected, bridgeError, health, hostStatus, dialogs, envTools
+      });
 
       return {
         connected,
         ready: diagnostics.ready,
+        record: {
+          client, request: "ae_status", target: diagnostics.projectConfirmed
+            ? (hostStatus.projectFile?.split(/[\\/]/).pop() || "untitled") : connected ? "host" : "panel",
+          elapsedMs: Date.now() - started,
+          result: diagnostics.ready ? "READY" : diagnostics.issues.find(i => i.severity === "error")?.code,
+          errorCode: bridgeError?.code
+        },
         diagnostics,
         bridgeHealth: health,
         bridgeError,
