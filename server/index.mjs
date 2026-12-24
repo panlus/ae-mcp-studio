@@ -36,14 +36,15 @@ import { registerPresetTool } from "./tools/preset.mjs";
 
 export const STUDIO_INSTRUCTIONS = [
   "You are operating After Effects through AE MCP Studio (ae-mcp-studio v0.3.2).",
-  "1. Editability first: NEVER bake dense per-frame keyframes unless explicitly requested; use ae_keyframe with Cubic-Bezier curves/presets or clean expressions, and organize/color-label layers cleanly.",
+  "1. Editability first. Prefer a few native temporal Bezier keys for transforms, opacity and effect animation. Keep velocity through passing keys. Use expressions for links, procedural motion and bounce. Honor explicit sampling or baking requests. For a visual adjustment, preserve the existing action unless asked to change it.",
   "2. Start editing with ae_status or ae_project(info) to confirm the project. After Save As, restore, reconnect or PROJECT_CHANGED/PROJECT_UNCONFIRMED, stop old edits. Read the project again, verify the intended file and re-identify comp/layers before starting new work. Never automatically replay old requests. After uncertain writes, inspect results first. Inspect properties and the effect stack before adding objects or guessing parameter values.",
   "3. Stateless stable addressing: always pass explicit 'comp' and '@id:<layerId>' across calls; never assume the user kept the active comp or layer indices unchanged.",
   "4. Hybrid 3D Renderer Precomp: NEVER degrade an entire Classic 3D master comp to Cinema 4D just for localized extruded text/shapes; isolate extruded geometry into a child precomp with ae_3d(action='hybrid_precomp') (Collapse Transformations OFF + world-space camera sync).",
   "5. Modal dialog safety: if any tool fails with code BLOCKED_BY_DIALOG, STOP mutating calls, report the dialog title/text (or inspect/dismiss with ae_dialog), and recover cleanly.",
   "6. Safe snapshots & visual stop-on-pass: use ae_project(action='snapshot') before risky edits; verify visual layout with ae_render_visual, and stop re-rendering once verified. Red Giant Universe hung AE in the GUI (add or render): ae_effect refuses it and ae_render_visual renders Universe comps with aerender (save first); apply Universe headless via AfterFX.com -noui -r (hazard list configurable in <userData>/ae-mcp-studio/config.json).",
   "7. Read separated Position with ae_keyframe(get) per axis. Before editing an effect, use ae_effect(list) to check the instance, exact parameter matchName, type, bounds and state. On partial failure, check written/results and read back before retrying failed keys.",
-  "8. Prefer domain tools. ae_eval_jsx runs strictly ES3 (var/function only; no let/const/arrow functions/Object.keys/chained ternaries). See skills/ae-mcp-studio/SKILL.md for full compositing craft & AE gotchas."
+  "8. Name layers by role, group label colors by purpose and add short layer markers at major action boundaries. Set in/out points for actual visibility and dependencies, including holds, trails and precomp handles. Check expression links and errors, including disabled ones.",
+  "9. Prefer domain tools. ae_eval_jsx runs strictly ES3 (var/function only; no let/const/arrow functions/Object.keys/chained ternaries). See skills/ae-mcp-studio/SKILL.md for full compositing craft & AE gotchas."
 ].join("\n");
 
 export function createStudioMcpServer(transportBridge = defaultBridge) {

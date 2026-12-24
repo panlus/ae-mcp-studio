@@ -418,26 +418,47 @@ AEMCP_STUDIO.registerOp("comp_time_set", function (args) {
     return { id: comp.id, name: comp.name, time: comp.time };
 }, false);
 
-AEMCP_STUDIO.checkGroupExpressions = function (group, lyr, issues) {
-    var k, p;
-    if (!group || !group.numProperties) return;
+/* Layer.numProperties omits native named groups such as Transform. Keep the
+ * validator and the panel on the same traversal without visiting a root twice. */
+AEMCP_STUDIO.visitExpressionChildren = function (group, lyr, visit) {
+    var k, p, seen = {}, named;
+    if (!group) return;
     for (k = 1; k <= group.numProperties; k++) {
         p = group.property(k);
         if (!p) continue;
+        if (group === lyr) seen[p.matchName] = true;
+        if (visit(p) === false) return;
+    }
+    if (group !== lyr) return;
+    named = ["ADBE Transform Group", "ADBE Text Properties", "ADBE Root Vectors Group",
+        "ADBE Camera Options Group", "ADBE Light Options Group", "ADBE Audio Group",
+        "ADBE Time Remapping", "ADBE Material Options Group", "ADBE Layer Styles"];
+    for (k = 0; k < named.length; k++) {
+        if (seen[named[k]]) continue;
+        try { p = group.property(named[k]); } catch (unsupported) { continue; }
+        if (p && p.matchName === named[k] && visit(p) === false) return;
+    }
+};
+
+AEMCP_STUDIO.checkGroupExpressions = function (group, lyr, issues) {
+    AEMCP_STUDIO.visitExpressionChildren(group, lyr, function (p) {
         if (p.propertyType === PropertyType.PROPERTY) {
-            if (p.canSetExpression && p.expressionEnabled && p.expressionError) {
+            var error = p.canSetExpression && p.expressionError;
+            if (error) {
                 issues.push({
+                    layerId: lyr.id,
                     layerIndex: lyr.index,
                     layerName: lyr.name,
                     property: p.name,
                     matchName: p.matchName,
-                    error: p.expressionError
+                    enabled: !!p.expressionEnabled,
+                    error: String(error)
                 });
             }
         } else {
             AEMCP_STUDIO.checkGroupExpressions(p, lyr, issues);
         }
-    }
+    });
 };
 
 AEMCP_STUDIO.registerOp("comp_check", function (args) {

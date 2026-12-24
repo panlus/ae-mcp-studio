@@ -450,14 +450,11 @@ AEMCP_STUDIO.registerOp("asset_import", function (args) {
 
 /* ---------------- CEP Panel Expression Library & Inspector Ops ---------------- */
 
-AEMCP_STUDIO.collectGroupExpressions = function (lyr, group, displayTrail, resolveTrail, out, maxItems, depth) {
-    if (out.length >= maxItems || depth > 8) return;
-    if (!group || !group.numProperties) return;
+AEMCP_STUDIO.collectGroupExpressions = function (lyr, group, displayTrail, resolveTrail, out, maxItems) {
+    if (!group || out.length >= maxItems) return;
     var isIndexed = (group.propertyType === PropertyType.INDEXED_GROUP);
-    var i, p, segResolve, segDisplay, nextDisplay, nextResolve, expr;
-    for (i = 1; i <= group.numProperties && out.length < maxItems; i++) {
-        p = group.property(i);
-        if (!p) continue;
+    AEMCP_STUDIO.visitExpressionChildren(group, lyr, function (p) {
+        var segResolve, segDisplay, nextDisplay, nextResolve, expr, error;
         segResolve = isIndexed ? ("#" + p.propertyIndex) : (p.matchName || p.name);
         segDisplay = p.name;
         nextDisplay = displayTrail.slice(0);
@@ -467,7 +464,10 @@ AEMCP_STUDIO.collectGroupExpressions = function (lyr, group, displayTrail, resol
 
         if (p.propertyType === PropertyType.PROPERTY) {
             try {
-                if (p.canSetExpression && p.expression && p.expression.length > 0) {
+                if (p.canSetExpression) {
+                    expr = p.expression || "";
+                    error = p.expressionError || "";
+                    if (!expr && !error) return;
                     out.push({
                         layerId: lyr.id,
                         layerIndex: lyr.index,
@@ -477,15 +477,16 @@ AEMCP_STUDIO.collectGroupExpressions = function (lyr, group, displayTrail, resol
                         propPath: nextResolve,
                         matchName: p.matchName,
                         enabled: !!p.expressionEnabled,
-                        error: p.expressionError ? String(p.expressionError) : "",
-                        expression: String(p.expression)
+                        error: String(error),
+                        expression: String(expr)
                     });
                 }
             } catch (eProp) {}
         } else {
-            AEMCP_STUDIO.collectGroupExpressions(lyr, p, nextDisplay, nextResolve, out, maxItems, depth + 1);
+            AEMCP_STUDIO.collectGroupExpressions(lyr, p, nextDisplay, nextResolve, out, maxItems);
         }
-    }
+        return out.length < maxItems;
+    });
 };
 
 AEMCP_STUDIO.collectCompExpressions = function (comp, maxItems) {
@@ -494,7 +495,7 @@ AEMCP_STUDIO.collectCompExpressions = function (comp, maxItems) {
     var i, lyr;
     for (i = 1; i <= comp.numLayers && items.length < cap; i++) {
         lyr = comp.layer(i);
-        AEMCP_STUDIO.collectGroupExpressions(lyr, lyr, [], [], items, cap, 1);
+        AEMCP_STUDIO.collectGroupExpressions(lyr, lyr, [], [], items, cap);
     }
     return {
         comp: { id: comp.id, name: comp.name },
@@ -571,7 +572,7 @@ AEMCP_STUDIO.registerOp("panel_capture_expr_selected", function (args) {
     if (items.length === 0) {
         var selLayers = comp.selectedLayers || [];
         if (selLayers.length > 0) {
-            AEMCP_STUDIO.collectGroupExpressions(selLayers[0], selLayers[0], [], [], items, 10, 1);
+            AEMCP_STUDIO.collectGroupExpressions(selLayers[0], selLayers[0], [], [], items, 10);
         }
     }
 

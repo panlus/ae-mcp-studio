@@ -8,7 +8,7 @@ export function registerExpressionTool(server, bridge) {
     "ae_expression",
     {
       description:
-        "Manage AE expressions with immediate evaluation & error checking. Actions: set (raw expression or cross-layer link), clear, validate (scan comp or whole project), autofix (app.project.autoFixExpressions).",
+        "Manage AE expressions. Actions: set (raw expression or cross-layer link), clear, validate (scan comp or project for reported errors, including disabled expressions), autofix (app.project.autoFixExpressions).",
       inputSchema: {
         action: z.enum(["set", "clear", "validate", "autofix"]),
         comp: ref.optional(),
@@ -23,7 +23,7 @@ export function registerExpressionTool(server, bridge) {
             property: z.string()
           })
           .optional()
-          .describe("Auto-build cross-layer expression link."),
+          .describe("Source comp (default destination comp), layer and property alias or dot path. @id:N resolves at creation. AE expressions use names or explicit numeric layer indices, not persistent IDs. Use unique names and recheck after renaming or reordering."),
         from: z.string().optional(),
         to: z.string().optional()
       }

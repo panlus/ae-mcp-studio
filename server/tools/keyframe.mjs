@@ -49,10 +49,10 @@ export function registerKeyframeTool(server, bridge) {
         toComp: ref.optional(),
         toLayer: ref.optional(),
         toProperty: z.union([z.string(), z.array(ref)]).optional(),
-        offset: z.number().optional(),
-        delta: z.number().optional(),
-        factor: z.number().positive().optional(),
-        pivotTime: z.number().optional()
+        offset: z.number().optional().describe("For copy, destination time in seconds for the first copied key. For action=offset use delta instead."),
+        delta: z.number().optional().describe("Seconds to shift existing keys with action=offset. For separated position use position for all axes, or xPosition/yPosition/zPosition for one."),
+        factor: z.number().positive().optional().describe("Duration multiplier for scale_timing. 2 doubles duration and halves native Bezier speeds. 0.5 halves duration."),
+        pivotTime: z.number().optional().describe("Fixed time in seconds. Defaults to the earliest key across the chosen tracks, shared by separated position axes.")
       }
     },
     wrapHandler(async (args) => {

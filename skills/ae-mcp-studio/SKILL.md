@@ -19,9 +19,12 @@ Follow these core operational rules whenever driving After Effects via `ae-studi
    - Never dump deep property trees (`maxDepth=4, maxNodes=400`) on heavy plugin layers unless targeting a specific effect or group. Use `ae_effect(probe_enum)` to discover unknown plugin dropdown values.
 
 3. **Editability-First Motion**
-   - **NEVER bake per-frame keyframes** unless explicitly asked (e.g., camera solve import).
-   - Animate with sparse keyframes + `ae_keyframe` Cubic-Bezier curves/presets (`expoOut`, `quintOut`, `snappy`, custom `[x1, y1, x2, y2]`) or clean procedural expressions (`ae_library`).
-   - Name layers semantically (`00_CAM_Main`, `01_LGT_Key`, `02_TXT_Hero`, `03_SHP_Accent`, `90_FX_Particles`), organize items in project bins (`ae_item`), and assign consistent color labels to layers & keyframes.
+   - Use a few native temporal Bezier keys for ordinary transforms, opacity and effect animation. Respect requested sampling and per-frame data. Use expressions for dependencies, procedural motion, bounce or organic variation.
+   - Plan pass-throughs and stops separately. A blanket `easeInOut` on every segment brings every intermediate key to rest. For continuous travel use `ae_keyframe(ease)` with the middle `keyIndices` and matching nonzero `inEase` and `outEase`. For example, on a straight horizontal pass at 240 px/s use `[240, 33]` on both sides. Match the actual segment lengths and timing, use signed speeds for scalar properties, and check spatial tangents separately.
+   - For timing changes use `offset` with `delta` in seconds or `scale_timing` with a positive duration `factor`. Use the same explicit `pivotTime` across related tracks. A separated `position` retimes all keyed axes together. A specific follower targets one axis. Check layer markers, layer bounds and dependent expressions separately after retiming.
+   - Give layers meaningful names, group label colors by role, and place concise layer markers at major action boundaries. Keep holds, trail decay, controller lifetimes and precomp handles when trimming. For a five-second move ending at 4 s with a one-second hold, mark 0 and 4 s and keep the layer visible to 5 s.
+   - Resolve expression links with explicit IDs and unique source names. Inspect the generated expression and evaluated value. Run `ae_expression(validate)` after changing names, indices or dependencies. Read the reported error independently of the enabled flag.
+   - Act on clear direction. Where adding new motion and adjusting an existing shot would lead to visibly different results, clarify the intent or preview a short variation first. Compare the same crop and playback interval before and after the edit.
 
 4. **Atomic Batching & Dialog Safety**
    - Group multi-property creation/animation sequences with `ae_batch` so the user gets a **single Ctrl+Z undo step**.

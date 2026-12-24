@@ -4,6 +4,12 @@
 
 The main branch still reports `0.3.2`. The changes below apply to source checkouts updated after the `v0.3.2` tag.
 
+### Editable motion and timeline handoff · 2026-12-25
+
+- `ae_layer(create)` applies explicit labels, including 0. Default guidance favors native keys, continuous motion through passing keys, layer markers and visible holds.
+- `ae_keyframe(offset)` and `scale_timing` preserve key labels, interpolation, spatial tangents and roving. A positive duration multiplier divides temporal Bezier speeds by that multiplier. Separated Position uses one pivot across animated axes. Failed writes attempt to restore the affected tracks.
+- Expression links resolve IDs before generating AE references and reject ambiguous names. The validator, composition check and panel scan include named property groups such as Transform and report errors that AE retains on disabled expressions.
+
 ### Position, effect parameters and script diagnostics · 2026-12-25
 
 - `ae_keyframe(get)` reads separated Position by axis, preserving independent times, interpolation and available easing. A keyless axis reports its current value. Combined Position keeps the original response.

@@ -783,6 +783,35 @@ AEMCP_STUDIO.serializeKey = function (prop, k, independentEase) {
     return rec;
 };
 
+AEMCP_STUDIO.positionDimensions = function (lyr, prop) {
+    // A 2D AVLayer can report ThreeD_SPATIAL. Cameras and lights lack the AV switch.
+    if (typeof lyr.threeDLayer === "boolean") return lyr.threeDLayer ? 3 : 2;
+    var type = AEMCP_STUDIO.propValueTypeName(prop.propertyValueType);
+    if (type === "TwoD_SPATIAL" || type === "TwoD") return 2;
+    if (type === "ThreeD_SPATIAL" || type === "ThreeD") return 3;
+    throw new Error("Cannot determine separated Position dimensions: " + type);
+};
+
+AEMCP_STUDIO.positionFollower = function (prop, i) {
+    var follower = prop.getSeparationFollower(i);
+    if (!follower || follower.matchName !== "ADBE Position_" + i) {
+        throw new Error("Missing or unexpected separation follower");
+    }
+    return follower;
+};
+
+AEMCP_STUDIO.activePositionAxis = function (lyr, prop) {
+    var match = /^ADBE Position_([012])$/.exec(prop.matchName);
+    if (!match) return null;
+    var axis = "xyz".charAt(Number(match[1]));
+    if (axis === "z" && lyr.threeDLayer === false) throw new Error("No zPosition on a 2D layer");
+    // AE can still resolve a hidden follower after the user recombines Position.
+    if (!AEMCP_STUDIO.resolveProperty(lyr, "position").dimensionsSeparated) {
+        throw new Error(axis + "Position is inactive. Read the combined 'position' instead.");
+    }
+    return axis;
+};
+
 AEMCP_STUDIO.registerOp("keyframe_get", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
@@ -813,23 +842,12 @@ AEMCP_STUDIO.registerOp("keyframe_get", function (args) {
     // A separated leader has no shared timeline. Keep each follower's native times.
     var names = ["x", "y", "z"], i, axis, follower;
     if (prop.matchName === "ADBE Position" && prop.dimensionsSeparated) {
-        // Even a 2D AVLayer can report ThreeD_SPATIAL. Cameras and lights lack the AV switch.
-        var dims;
-        if (typeof lyr.threeDLayer === "boolean") dims = lyr.threeDLayer ? 3 : 2;
-        else {
-            var type = AEMCP_STUDIO.propValueTypeName(prop.propertyValueType);
-            if (type === "TwoD_SPATIAL" || type === "TwoD") dims = 2;
-            else if (type === "ThreeD_SPATIAL" || type === "ThreeD") dims = 3;
-            else throw new Error("Cannot determine separated Position dimensions: " + type);
-        }
+        var dims = AEMCP_STUDIO.positionDimensions(lyr, prop);
         var result = { property: prop.name, matchName: prop.matchName, dimensionsSeparated: true, axes: {} };
         for (i = 0; i < dims; i++) {
             axis = names[i];
             try {
-                follower = prop.getSeparationFollower(i);
-                if (!follower || follower.matchName !== "ADBE Position_" + i) {
-                    throw new Error("Missing or unexpected separation follower");
-                }
+                follower = AEMCP_STUDIO.positionFollower(prop, i);
                 result.axes[axis] = readKeys(follower, axis);
             } catch (err) {
                 result.partial = true;
@@ -838,14 +856,8 @@ AEMCP_STUDIO.registerOp("keyframe_get", function (args) {
         }
         return result;
     }
-    var match = /^ADBE Position_([012])$/.exec(prop.matchName);
-    if (!match) return readKeys(prop, null);
-    axis = names[Number(match[1])];
-    if (axis === "z" && lyr.threeDLayer === false) throw new Error("No zPosition on a 2D layer");
-    // AE can still resolve a hidden follower after the user recombines Position.
-    if (!AEMCP_STUDIO.resolveProperty(lyr, "position").dimensionsSeparated) {
-        throw new Error(axis + "Position is inactive. Read the combined 'position' instead.");
-    }
+    axis = AEMCP_STUDIO.activePositionAxis(lyr, prop);
+    if (!axis) return readKeys(prop, null);
     try {
         return readKeys(prop, axis);
     } catch (axisError) {
@@ -1004,7 +1016,10 @@ AEMCP_STUDIO.sameKeyData = function (a, b) {
     return true;
 };
 
-AEMCP_STUDIO.verifyTrack = function (p, before) {
+// AE rounds new subframe times and recomputes roving times on its native time grid.
+AEMCP_STUDIO.KEY_TIME_TOLERANCE = 0.0001;
+
+AEMCP_STUDIO.verifyTrack = function (p, before, retimed) {
     var after = AEMCP_STUDIO.captureTrack(p), i, field;
     if (after.keys.length !== before.keys.length || !AEMCP_STUDIO.sameKeyData(before.base, after.base)) return false;
     for (i = 0; i < before.keys.length; i++) {
@@ -1012,7 +1027,11 @@ AEMCP_STUDIO.verifyTrack = function (p, before) {
             // Slopes on non-Bezier sides are derived by AE from the adjacent keys.
             if (field === "inE" && before.keys[i].inI !== KeyframeInterpolationType.BEZIER) continue;
             if (field === "outE" && before.keys[i].outI !== KeyframeInterpolationType.BEZIER) continue;
-            if (before.keys[i].hasOwnProperty(field) && !AEMCP_STUDIO.sameKeyData(before.keys[i][field], after.keys[i][field])) return false;
+            if (retimed && field === "t" && Math.abs(before.keys[i].t - after.keys[i].t) <= AEMCP_STUDIO.KEY_TIME_TOLERANCE) continue;
+            if (before.keys[i].hasOwnProperty(field) && !AEMCP_STUDIO.sameKeyData(before.keys[i][field], after.keys[i][field])) {
+                if (retimed) throw new Error(p.name + " key " + (i + 1) + " failed retime verification (" + field + ")");
+                return false;
+            }
         }
     }
     return true;
@@ -1036,6 +1055,12 @@ AEMCP_STUDIO.restoreTrack = function (p, before) {
         if (k > p.numKeys || p.keyTime(k) !== r.t) k = p.addKey(r.t);
         if (!AEMCP_STUDIO.sameKeyData(p.keyValue(k), r.v)) p.setValueAtKey(k, r.v);
     }
+    AEMCP_STUDIO.applyKeyAttributes(p, keys);
+    if (!AEMCP_STUDIO.verifyTrack(p, before)) throw new Error("Keyframe or easing readback differs");
+};
+
+AEMCP_STUDIO.applyKeyAttributes = function (p, keys) {
+    var k, r;
     for (k = 1; k <= keys.length; k++) {
         r = keys[k - 1];
         if (r.inE && (!AEMCP_STUDIO.sameKeyData(r.inE, p.keyInTemporalEase(k)) ||
@@ -1060,23 +1085,26 @@ AEMCP_STUDIO.restoreTrack = function (p, before) {
         r = keys[k - 1];
         if (r.roving !== undefined && r.roving !== p.keyRoving(k)) p.setRovingAtKey(k, r.roving);
     }
-    if (!AEMCP_STUDIO.verifyTrack(p, before)) throw new Error("Keyframe or easing readback differs");
 };
 
-AEMCP_STUDIO.protectTracks = function (props, apply) {
-    var snapshots = [], i, failures = [], active = -1;
-    for (i = 0; i < props.length; i++) snapshots.push(AEMCP_STUDIO.captureTrack(props[i]));
+AEMCP_STUDIO.protectTracks = function (props, apply, prepare) {
+    var snapshots = [], plans = [], i, failures = [], active = -1;
+    // Preflight every axis before the first write. A validation failure needs no restoration.
+    for (i = 0; i < props.length; i++) {
+        snapshots.push(AEMCP_STUDIO.captureTrack(props[i]));
+        if (prepare) plans.push(prepare(props[i], snapshots[i]));
+    }
     try {
         for (i = 0; i < props.length; i++) {
             active = i;
-            apply(props[i], i);
+            apply(props[i], i, plans[i]);
         }
     } catch (failure) {
         for (i = active; i >= 0; i--) {
             try { AEMCP_STUDIO.restoreTrack(props[i], snapshots[i]); }
-            catch (problem) { failures.push({ index: i, reason: String(problem.message || problem) }); }
+            catch (problem) { failures.push({ index: i, reason: String((problem && problem.message) || problem) }); }
         }
-        var err = new Error(String(failure.message || failure) + (failures.length ?
+        var err = new Error(String((failure && failure.message) || failure) + (failures.length ?
             ". Recovery incomplete. Stop and inspect the affected tracks before retrying." : ". Original track data verified."));
         err.details = { recovery: failures.length ? "incomplete" : "restored", failedTrack: active,
             unexecuted: props.length - active - 1, recoveryErrors: failures };
@@ -1094,7 +1122,7 @@ AEMCP_STUDIO.writeKeyValues = function (p, keys, replace) {
         k = p.addKey(keys[i].t);
         time = p.keyTime(k);
         if (replace && p.numKeys === previousCount) coincident.push({ t: time, v: keys[i].v });
-        if (!AEMCP_STUDIO.validNumber(time) || Math.abs(time - keys[i].t) > 0.0001) throw new Error("Unexpected host key time at index " + i);
+        if (!AEMCP_STUDIO.validNumber(time) || Math.abs(time - keys[i].t) > AEMCP_STUDIO.KEY_TIME_TOLERANCE) throw new Error("Unexpected host key time at index " + i);
         token = "t" + time;
         if (keep[token]) throw new Error("Multiple keys resolve to the same host time");
         keep[token] = true;
@@ -1348,35 +1376,81 @@ AEMCP_STUDIO.registerOp("keyframe_copy", function (args) {
     return { copiedKeys: snap.length, targetNumKeys: dstProp.numKeys };
 }, false);
 
-AEMCP_STUDIO.registerOp("keyframe_offset", function (args) {
-    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
+/* Retime the original native keys, including each component of temporal ease.
+ * The recovery snapshot must stay untouched if a later write fails. */
+AEMCP_STUDIO.retimeTracks = function (args, scale) {
+    var factor = scale && args.factor !== undefined ? args.factor : 1;
+    var delta = !scale && args.delta !== undefined ? args.delta : 0;
+    var pivot = scale ? args.pivotTime : undefined;
+    if (!AEMCP_STUDIO.validNumber(factor) || factor <= 0) throw new Error("Time factor must be finite and positive");
+    if (!AEMCP_STUDIO.validNumber(delta)) throw new Error("Keyframe delta must be finite");
+    if (pivot !== undefined && !AEMCP_STUDIO.validNumber(pivot)) throw new Error("Pivot time must be finite");
+    var comp = AEMCP_STUDIO.findComp(args.comp);
     var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
     var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
-    var delta = Number(args.delta || 0);
-    if (!isFinite(delta)) throw new Error("Keyframe delta must be finite");
-    if (delta === 0) return { shiftedKeys: 0, delta: 0 };
-    var snap = [];
-    var k, nk;
-    for (k = 1; k <= prop.numKeys; k++) {
-        snap.push({
-            t: prop.keyTime(k) + delta,
-            v: prop.keyValue(k),
-            inI: prop.keyInInterpolationType(k),
-            outI: prop.keyOutInterpolationType(k),
-            inE: prop.keyInTemporalEase(k),
-            outE: prop.keyOutTemporalEase(k)
-        });
+    var tracks = [], count = 0, i, p, dims, earliest;
+    if (prop.matchName === "ADBE Position" && prop.dimensionsSeparated) {
+        dims = AEMCP_STUDIO.positionDimensions(lyr, prop);
+        for (i = 0; i < dims; i++) {
+            p = AEMCP_STUDIO.positionFollower(prop, i);
+            if (p.numKeys) tracks.push(p);
+        }
+    } else {
+        AEMCP_STUDIO.activePositionAxis(lyr, prop);
+        if (prop.numKeys) tracks.push(prop);
     }
-    while (prop.numKeys > 0) prop.removeKey(1);
-    for (k = 0; k < snap.length; k++) {
-        nk = prop.addKey(snap[k].t);
-        prop.setValueAtKey(nk, snap[k].v);
-        try {
-            prop.setInterpolationTypeAtKey(nk, snap[k].inI, snap[k].outI);
-            prop.setTemporalEaseAtKey(nk, snap[k].inE, snap[k].outE);
-        } catch (e1) {}
+    for (i = 0; i < tracks.length; i++) {
+        p = tracks[i];
+        count += p.numKeys;
+        if (i === 0 || p.keyTime(1) < earliest) earliest = p.keyTime(1);
     }
-    return { shiftedKeys: snap.length, delta: delta };
+    if (pivot === undefined) pivot = earliest;
+    if (!count || (factor === 1 && delta === 0)) {
+        return scale ? { scaled: 0, factor: factor, pivotTime: pivot } : { shiftedKeys: 0, delta: delta };
+    }
+
+    function scaledEase(list) {
+        var out = [], j, speed;
+        for (j = 0; j < list.length; j++) {
+            speed = list[j].speed / factor;
+            if (!isFinite(speed)) throw new Error("Invalid scaled key speed");
+            out.push(new KeyframeEase(speed, list[j].influence));
+        }
+        return out;
+    }
+
+    function prepareTrack(track, before) {
+        var keys = [], j, src, r, field;
+        for (j = 0; j < before.keys.length; j++) {
+            src = before.keys[j];
+            if (src.v === null || src.v === undefined ||
+                (typeof src.v === "object" && !AEMCP_STUDIO.isArray(src.v) && src.v.vertices === undefined)) {
+                throw new Error("Cannot verify native object values for " + track.name);
+            }
+            r = {};
+            for (field in src) if (src.hasOwnProperty(field)) r[field] = src[field];
+            r.t = scale ? pivot + (src.t - pivot) * factor : src.t + delta;
+            if (!isFinite(r.t) || (j && r.t <= keys[j - 1].t)) throw new Error("Invalid or colliding target times");
+            if (factor !== 1 && r.inE) {
+                r.inE = scaledEase(src.inE);
+                r.outE = scaledEase(src.outE);
+            }
+            keys.push(r);
+        }
+        return keys;
+    }
+    AEMCP_STUDIO.protectTracks(tracks, function (track, index, keys) {
+        AEMCP_STUDIO.writeKeyValues(track, keys, true);
+        AEMCP_STUDIO.applyKeyAttributes(track, keys);
+        if (!AEMCP_STUDIO.verifyTrack(track, { keys: keys }, true)) {
+            throw new Error("Retimed key data differs on " + track.name);
+        }
+    }, prepareTrack);
+    return scale ? { scaled: count, factor: factor, pivotTime: pivot } : { shiftedKeys: count, delta: delta };
+};
+
+AEMCP_STUDIO.registerOp("keyframe_offset", function (args) {
+    return AEMCP_STUDIO.retimeTracks(args, false);
 }, false);
 
 AEMCP_STUDIO.registerOp("keyframe_reverse", function (args) {
@@ -1393,34 +1467,7 @@ AEMCP_STUDIO.registerOp("keyframe_reverse", function (args) {
 }, false);
 
 AEMCP_STUDIO.registerOp("keyframe_scale_timing", function (args) {
-    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
-    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
-    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
-    if (prop.numKeys === 0) return { scaled: 0 };
-    var factor = Number(args.factor || 1);
-    var pivot = (args.pivotTime !== undefined && args.pivotTime !== null) ? Number(args.pivotTime) : prop.keyTime(1);
-    var snap = [];
-    var k, nk;
-    for (k = 1; k <= prop.numKeys; k++) {
-        snap.push({
-            t: pivot + (prop.keyTime(k) - pivot) * factor,
-            v: prop.keyValue(k),
-            inI: prop.keyInInterpolationType(k),
-            outI: prop.keyOutInterpolationType(k),
-            inE: prop.keyInTemporalEase(k),
-            outE: prop.keyOutTemporalEase(k)
-        });
-    }
-    while (prop.numKeys > 0) prop.removeKey(1);
-    for (k = 0; k < snap.length; k++) {
-        nk = prop.addKey(snap[k].t);
-        prop.setValueAtKey(nk, snap[k].v);
-        try {
-            prop.setInterpolationTypeAtKey(nk, snap[k].inI, snap[k].outI);
-            prop.setTemporalEaseAtKey(nk, snap[k].inE, snap[k].outE);
-        } catch (e2) {}
-    }
-    return { scaled: snap.length, factor: factor, pivotTime: pivot };
+    return AEMCP_STUDIO.retimeTracks(args, true);
 }, false);
 
 AEMCP_STUDIO.registerOp("keyframe_clear", function (args) {
@@ -1434,36 +1481,116 @@ AEMCP_STUDIO.registerOp("keyframe_clear", function (args) {
 
 /* ---------------- Expression Operations ---------------- */
 
-AEMCP_STUDIO.buildLinkExpression = function (link) {
-    var compExpr = link.comp ? ("comp(" + JSON.stringify(String(link.comp)) + ")") : "thisComp";
-    var lyrRef = (typeof link.layer === "number") ? String(link.layer) : JSON.stringify(String(link.layer));
-    var expr = compExpr + ".layer(" + lyrRef + ")";
-    var alias = AEMCP_STUDIO.PROP_ALIASES[String(link.property)];
-    var segs = alias ? alias : String(link.property).split(".");
-    var i;
-    if (segs[0] === "Effects") {
-        expr += ".effect(" + JSON.stringify(segs[1]) + ")";
-        for (i = 2; i < segs.length; i++) {
-            expr += "(" + JSON.stringify(segs[i]) + ")";
-        }
-    } else {
-        for (i = 0; i < segs.length; i++) {
-            expr += "(" + JSON.stringify(segs[i]) + ")";
+/* AE expressions bind by name or index, never by scripting ID. */
+AEMCP_STUDIO.linkUsesId = function (ref) {
+    if (typeof ref !== "string" || ref.indexOf("@id:") !== 0) return false;
+    if (!/^@id:[0-9]+$/.test(ref)) throw new Error("Invalid expression link ID: " + ref);
+    return true;
+};
+
+AEMCP_STUDIO.linkComp = function (ref, owner) {
+    if (owner && !ref) return owner;
+    var byId = AEMCP_STUDIO.linkUsesId(ref) || typeof ref === "number";
+    var comp = AEMCP_STUDIO.findComp(ref);
+    var i, other;
+    // The destination can use IDs. A cross-comp source must also have a unique name.
+    if ((!byId && ref) || (owner && owner.id !== comp.id)) {
+        for (i = 1; i <= app.project.numItems; i++) {
+            other = app.project.item(i);
+            if (other instanceof CompItem && other.name === comp.name && other.id !== comp.id) {
+                throw new Error("Ambiguous expression link composition '" + comp.name + "'. Use a unique name for a cross-comp source.");
+            }
         }
     }
-    return expr;
+    return comp;
+};
+
+AEMCP_STUDIO.linkLayer = function (comp, ref, source) {
+    var id = AEMCP_STUDIO.linkUsesId(ref);
+    var i, layer, other;
+    if (typeof ref === "number") {
+        if (ref !== Math.floor(ref)) throw new Error("Invalid expression link layer index: " + ref);
+        return AEMCP_STUDIO.findLayer(comp, ref);
+    }
+    // A quoted numeric expression layer reference is a literal name, not an index.
+    if (source && typeof ref === "string" && /^[0-9]+$/.test(ref)) {
+        for (i = 1; i <= comp.numLayers; i++) {
+            other = comp.layer(i);
+            if (other.name === ref) { layer = other; break; }
+        }
+        if (!layer) throw new Error("Layer named '" + ref + "' not found. Supply a number for a layer index.");
+    } else {
+        layer = AEMCP_STUDIO.findLayer(comp, ref);
+    }
+    if (source || !id) {
+        for (i = 1; i <= comp.numLayers; i++) {
+            other = comp.layer(i);
+            if (other.name === layer.name && other.index !== layer.index) {
+                throw new Error("Ambiguous expression link layer '" + layer.name + "' in '" + comp.name + "'. Use a unique name or a numeric index.");
+            }
+        }
+    }
+    return layer;
+};
+
+AEMCP_STUDIO.linkLiteral = function (value) {
+    return JSON.stringify(value).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+};
+
+AEMCP_STUDIO.linkPath = function (layer, ref) {
+    var aliases = AEMCP_STUDIO.PROP_ALIASES, steps, parent = layer, suffix = "";
+    var i, seg, index, child, j, sibling, effect, literal;
+    if (AEMCP_STUDIO.isArray(ref)) steps = ref;
+    else if (typeof ref === "string" && ref.length) {
+        steps = aliases.hasOwnProperty(ref) ? aliases[ref] : ref.split(".");
+        if (steps[0] === "Effects" && steps.length > 1) steps[0] = "ADBE Effect Parade";
+    } else throw new Error("Expression link property is required");
+
+    for (i = 0; i < steps.length; i++) {
+        seg = steps[i];
+        child = AEMCP_STUDIO.resolveProperty(parent, [seg]);
+        index = typeof seg === "number" || /^#[0-9]+$/.test(seg);
+        effect = parent.matchName === "ADBE Effect Parade";
+        literal = index ? child.propertyIndex : (effect ? child.name : seg);
+        if (!index) {
+            // Reject ambiguous paths before writing, including a renamed effect found by matchName.
+            for (j = 1; j <= parent.numProperties; j++) {
+                sibling = parent.property(j);
+                if (!sibling || sibling.propertyIndex === child.propertyIndex) continue;
+                if (sibling.name === seg || sibling.matchName === seg || (effect && sibling.name === literal)) {
+                    throw new Error("Ambiguous expression link property '" + seg + "' on '" + layer.name + "'. Use a #index segment.");
+                }
+            }
+        }
+        if (child.matchName !== "ADBE Effect Parade") {
+            suffix += (effect ? ".effect" : "") + "(" + AEMCP_STUDIO.linkLiteral(literal) + ")";
+        }
+        parent = child;
+    }
+    if (parent.propertyType !== PropertyType.PROPERTY) throw new Error("Expression link requires a property, not a group");
+    AEMCP_STUDIO.activePositionAxis(layer, parent);
+    return { property: parent, suffix: suffix };
+};
+
+AEMCP_STUDIO.buildLinkExpression = function (link, owner) {
+    var comp = AEMCP_STUDIO.linkComp(link.comp, owner);
+    var layer = AEMCP_STUDIO.linkLayer(comp, link.layer, true);
+    var prefix = comp.id === owner.id ? "thisComp" : "comp(" + AEMCP_STUDIO.linkLiteral(comp.name) + ")";
+    var layerKey = typeof link.layer === "number" ? link.layer : layer.name;
+    return prefix + ".layer(" + AEMCP_STUDIO.linkLiteral(layerKey) + ")" + AEMCP_STUDIO.linkPath(layer, link.property).suffix;
 };
 
 AEMCP_STUDIO.registerOp("expression_set", function (args) {
-    var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
-    var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
-    var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
+    var linked = args && !args.expression && args.link;
+    var comp = linked ? AEMCP_STUDIO.linkComp(args.comp) : AEMCP_STUDIO.findComp(args ? args.comp : null);
+    var lyr = linked ? AEMCP_STUDIO.linkLayer(comp, args.layer, false) : AEMCP_STUDIO.findLayer(comp, args.layer);
+    var prop = linked ? AEMCP_STUDIO.linkPath(lyr, args.property).property : AEMCP_STUDIO.resolveProperty(lyr, args.property);
     if (!prop.canSetExpression) {
         throw new Error("Property '" + prop.name + "' does not support expressions");
     }
     var exprText = args.expression;
-    if (!exprText && args.link) {
-        exprText = AEMCP_STUDIO.buildLinkExpression(args.link);
+    if (linked) {
+        exprText = AEMCP_STUDIO.buildLinkExpression(args.link, comp);
     }
     if (exprText === undefined || exprText === null) {
         throw new Error("expression_set requires 'expression' or 'link'");

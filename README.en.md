@@ -25,6 +25,7 @@ Tests on Windows 11 with AE 2027 (`27.0x78`) covered property lookup, keyframes,
 
 | Feature | Purpose |
 |---|---|
+| **Editable motion** | Current source builds preserve key labels and spatial paths when shifting or stretching keys. Expression checks include errors AE still reports on disabled properties. |
 | **Visual closed loop** | `ae_render_visual`: single frames, multi-time **contact sheets**, 1:1 crops, pixel sampling, **onion skin**, alpha view, **reference compare / diff**, H.264 previews via frames or `aerender`. Clients with image access can review the results. |
 | **Music & sound** | `ae_audio`: multi-band beat / BPM detection → markers, sparse audio-envelope keyframes, SRT/LRC subtitle import. |
 | **Your asset library** | `ae_assets`: indexes Motion Bro `pack.json`, AEViewer packs and local folders (`.aep/.ffx/.wav/.mp4`), preview strips, one-call import. `ae_preset` searches user + built-in `.ffx`. |
