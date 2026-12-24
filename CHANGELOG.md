@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+The main branch still reports `0.3.2`. The changes below apply to source checkouts updated after the `v0.3.2` tag.
+
+### Setup and diagnostics · 2026-12-08
+
+- The panel uses the native CEP runtime supplied by After Effects. Source installations no longer require a separate download of `CSInterface.js`.
+- Switch between Chinese and English in the panel. A warning now shows where to enable script file and network access in After Effects.
+- `ae_status` reports scripting permissions, component versions, module load errors, blocking dialogs and the availability of FFmpeg and aerender. The new `diagnostics` field includes suggested fixes.
+- Windows and macOS install scripts check the local environment, run `npm install` when `node_modules` is absent and print configuration examples for standard MCP clients and DeepSeek Harness. The [setup guide](docs/AGENT-SETUP.md) covers AI-assisted client configuration.
+- Git checkouts can use `scripts/update.ps1` or `scripts/update.sh` for fast-forward updates. The scripts install dependencies again when a package manifest or the lockfile changes or `node_modules` is missing.
+
+### Updating a source installation
+
+Use Node.js 20.9.0 or later for the locked version of `sharp`. Reopen the panel after a UI update and restart the MCP client to load the updated server. For JSX-only changes, use **Reload JSX**.
+
 ## 0.3.2 — 2026-12-03
 
 - Fix queue timeout/disconnect/late callback handling and explicit manual force release.
@@ -8,7 +24,7 @@
 - Independently replace core property addressing under the existing tool schemas; add focused contract tests and align the ExtendScript Skill notes. No creative tools added.
 - Restore the complete standard MIT grant for project code. Separate Adobe prerequisite acquisition/terms and preserve third-party notices.
 - Keep performance assertions; use a 120s performance-only process deadline after a successful 61.8s standalone baseline (other layers remain 45s).
-- Validation evidence is offline Node/VM/mock/synthetic media testing. Historical AE 27 results are not a new host verification. Adobe CSInterface was excluded from the original release tree. The current source tree uses the native AE CEP runtime directly and no longer requires downloading `CSInterface.js` (see THIRD_PARTY_NOTICES.md); historical releases are unchanged.
+- Release validation used offline Node, VM, mock and synthetic media tests. The tagged installer required a separately obtained Adobe `CSInterface.js` file. The release archive excluded this file.
 
 ## 0.3.1 — 2026-12-01
 

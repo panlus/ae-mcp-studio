@@ -1,147 +1,116 @@
-# After Effects MCP Studio (`ae-mcp-studio`) — 实施路线图与架构文档
+# AE MCP Studio 架构与版本沿革
 
-> **项目定位**：面向深度 After Effects 用户的自研 MIT 开源 MCP 工具集（Windows 实测，macOS 待验证）。专为商业广告、舞台/展会超宽屏、MG 图形动效与重度第三方插件实战设计。
+**当前 `main` 提供 26 个 MCP 工具，支持在 After Effects 中读取工程、编辑原生图层和关键帧、输出预览。** 面板使用 AE 自带的 CEP 接口，客户端通过本地 Node.js 进程调用工具。Windows 有真机记录，macOS 安装与创作流程仍待真机验证。
 
----
+本文按 2026-12-24 的源码整理。主分支与 `v0.3.2` 标签都显示 `0.3.2`。2026-12-08 合入的原生 CEP 接入、双语面板、增量更新和诊断改进只在后续源码中提供。核查安装差异时，请同时记录版本号和 Git 提交。
 
-## 1. 核心设计原则
+[安装与更新](AGENT-SETUP.md) · [中文使用指南](GUIDE.zh-CN.md) · [属性路径](PROPERTY-PATHS.md) · [版本变更](../CHANGELOG.md)
 
-1. **工程可编辑性第一（Editability First）**
-   - 严禁“逐帧烘焙关键帧”或产生无法人工二次调整的死工程。
-   - 动效优先采用**少量关键帧 + Cubic-Bezier 精确速率/影响曲线（`ae_keyframe`）**或**清晰表达式**。
-   - 规范化图层命名、文件夹归档与参考层（Guide Layer）隔离。
-2. **高内聚、按域折叠的 26 工具面**
-   - 避免 140+ 零碎模板工具淹没大模型上下文；按对象域折叠，支持通过 `action` 参数覆盖全部细分操作，降低 Token 消耗并提升调用准确率。
-3. **复杂插件环境下的抗弹窗与零黑盒报错**
-   - **三层弹窗防御**：① ExtendScript `app.beginSuppressDialogs()` 压制 AE 原生弹窗；② Node 侧 **4 秒操作系统级弹窗看门狗**（Windows Win32/UIA、macOS System Events），一旦发现 Particular 等第三方插件模态弹窗立即中断等待并汇报标题与正文，不再干等 60 秒超时；③ 面板支持显式白名单策略（默认 `notify`，不盲点确认）。
-   - **毫秒级精准报错**：所有宿主调用通过 UTF-8 临时请求文件传参、返回统一 `{ ok, data, error: { message, line, sourceLine }, ms }` 信封，彻底消除字符串转义坑与黑盒报错。
-4. **模块化 ES3 ExtendScript + 面板热重载**
-   - `cep/jsx/` 按域拆分为多个 150–350 行的严格 ES3 模块，通过 `$.evalFile()` 按序加载；面板提供 **Reload JSX** 按钮，改脚本免重启 AE 即刻生效。
-5. **不劫持当前工程路径的安全快照**
-   - 严禁使用 `app.project.save(otherFile)` 替代快照（会导致 AE 当前打开路径被偷换到隐藏目录）。
-   - 快照机制为：**先原地保存当前 `.aep`（如已脏），再由 Node 复制一份带时间戳的 `.aep` 副本到 `<projectDir>/.ae-studio-snapshots/`**。
-6. **与其他 AE MCP / CEP 扩展隔离并存**
-   - CEP Bundle ID：`com.aemcp.studio`
-   - HTTP 端口段：`47921–47925`
-   - 发现文件：`%TEMP%/ae-mcp-studio-bridge.json`
-   - MCP 配置键：`ae-studio`
-
----
-
-## 2. 系统架构与目录结构
+## 1. 一次工具调用如何到达 AE
 
 ```mermaid
-flowchart LR
-  Client["AI 客户端 (Antigravity / Claude / Codex)"]
-  MCP["Node MCP Server (@modelcontextprotocol/sdk)\nstdio + Streamable HTTP"]
-  Workers["Node 本地处理层\nsharp 视觉 | ffmpeg+fft 音频 | assets 索引 | library 库 | platform 弹窗看门狗"]
-  CEP["AE CEP 面板 (com.aemcp.studio)\n极简 UI + Loopback HTTP + 串行队列 + JSX 热重载"]
-  AE["AE ExtendScript 宿主 (ES3 模块化 .jsx)\nbeginUndoGroup + beginSuppressDialogs + 精确行号报错"]
-
-  Client <-->|"MCP JSON-RPC"| MCP
-  MCP <--> Workers
-  MCP <-->|"HTTP + Token (127.0.0.1)"| CEP
-  CEP <-->|"CSInterface.evalScript"| AE
-  Workers -.->|"Win32 / osascript 探弹窗\naerender 后台预览"| AE
+flowchart TD
+  A["AI 客户端"] <-->|"默认 stdio 或可选 HTTP"| B["Node MCP Server"]
+  B <-->|"本机 HTTP"| C["AE MCP Studio 面板"]
+  C <-->|"原生 CEP 接口"| D["ExtendScript 宿主"]
+  B <--> E["本地媒体与文件服务"]
+  E --> F["aerender 与 FFmpeg"]
+  B <--> G["系统弹窗检测"]
 ```
 
-```text
-ae-mcp-studio/
-├─ package.json                  # Node ESM + @modelcontextprotocol/sdk / zod / sharp
-├─ cep/                          # 软链到 Adobe CEP extensions/com.aemcp.studio
-│  ├─ CSXS/manifest.xml          # com.aemcp.studio，面板名 AE MCP Studio，AE 22.0+
-│  ├─ index.html                 # 极简深色面板 UI
-│  ├─ panel.js                   # Loopback HTTP 服务 + 串行队列 + Token 鉴权 (零第三方依赖)
-│  ├─ lib/CSInterface.js         # Adobe 官方库 (Adobe CEP-Resources 许可)
-│  └─ jsx/                       # 严格 ES3 模块化 ExtendScript
-│     ├─ vendor/json2.js         # Public Domain JSON 序列化
-│     ├─ host.jsx                # 入口加载器 + 统一 JSON/Undo/弹窗/错误信封
-│     ├─ core.jsx                # 原生多级 ADBE 路径解析、Layer.id、元信息序列化、evalUserCode
-│     ├─ project_comp.jsx        # 工程、安全快照、合成、舞台 LED 多屏切片、体检
-│     ├─ effect.jsx              # 效果元信息、AE 26+ 枚举直读、probe_enum 插件探针
-│     └─ render_io.jsx           # 截帧输出（后续扩展渲染队列、素材与预设）
-├─ server/                       # 独立 Node MCP Server（stdio + Streamable HTTP）
-│  ├─ index.mjs                  # 启动入口 + MCP instructions
-│  ├─ bridge-client.mjs          # 对接 CEP HTTP + 4s 弹窗看门狗联动
-│  ├─ services/                  # visual.mjs (sharp) / snapshots.mjs / 后续音频与资产服务
-│  └─ tools/                     # 工具注册与 zod Schema
-├─ platform/                     # Win/Mac 跨平台薄适配层
-│  ├─ index.mjs
-│  ├─ win.mjs                    # Win32 模态窗枚举与确认、aerender/ffmpeg 探测
-│  └─ mac.mjs                    # osascript 模态窗探测、aerender/ffmpeg 探测
-├─ docs/ROADMAP.md               # 本文档
-├─ library/                      # 个人表达式与 ES3 片段库（bundled/ MIT 内置 + user/ 本地 gitignore）
-├─ skills/ae-mcp-studio/         # 渐进披露 AE 合成工艺手册（SKILL.md + references/）
-└─ scripts/                      # install.ps1 / uninstall.ps1 / install.sh / uninstall.sh
-```
+1. 客户端通过 `ae-studio` 配置启动 `server/index.mjs`。默认使用 stdio。可选的 Streamable HTTP 服务默认地址为 `127.0.0.1:47930/mcp`。
+2. `server/tools/` 定义工具输入，将具体操作映射到宿主命令或本地服务。例如，`ae_comp` 的 `info` 操作会调用 `comp_info`。
+3. 面板打开后，`cep/panel.js` 在本机端口 47921 至 47925 中寻找可用端口，并把连接信息写入系统临时目录的 `ae-mcp-studio-bridge.json`。`server/bridge-client.mjs` 读取该文件，向面板提交带令牌的操作请求。
+4. 面板将宿主操作串行排队，写入 UTF-8 临时请求文件，再通过 `window.__adobe_cep__.evalScript` 交给 `cep/jsx/host.jsx`。属性树、图层和关键帧的读写发生在 AE 内。
+5. 宿主返回执行结果或错误信息。预览、资产索引和快照复制等工作由 Node 继续处理，客户端收到文本形式的 JSON 结果。预览文件保存在本机。
 
----
+**多客户端与多实例。** 多个客户端可使用同一份安装文件，各自启动 stdio 进程。多个 AE 面板目前共用一个发现文件，端口回退只解决端口占用。切换 AE 实例或工程后，应重新核对目标工程、合成和图层。
 
-## 3. 全量 26 工具规划矩阵与实施进度
+## 2. 从哪里查实现
 
-### Phase 1：最小可运行骨架 + 排障与视觉底座（7 个核心工具）
-- [x] **基础设施**：仓库骨架、MIT 协议、Win/Mac 软链安装脚本、极简 CEP 面板（热重载/清队列/日志）、Stdio + Streamable HTTP 双模式 MCP Server
-- [x] `ae_status`：宿主概况、JSX 模块加载状态、桥接队列状态、实时弹窗阻塞态
-- [x] `ae_dialog`：4 秒弹窗看门狗诊断、读取 AE/第三方插件模态窗标题与正文、策略切换（`notify` / `whitelist`）、显式确认
-- [x] `ae_eval_jsx`：受控 ES3 逃生舱（自动 Undo、内置 `findComp`/`findLayer`/`resolveProp`/`log`、精确到行号与源码片段的报错）
-- [x] `ae_project`：工程列表与设置读取、安全原地保存、Node 层 `.aep` 安全快照/列表/回滚（绝不劫持当前工程路径）
-- [x] `ae_comp`：合成列表/详情/新建/修改/体检/时间指针，以及 **舞台 LED 多屏切片 `slice_screens`**（左上角 `[0,0]` 锚点防半像素发虚 + 可选 Guide Layer 屏体坐标测试框）
-- [x] `ae_effect`：效果列表（含全参数元信息与 AE 26+ 下拉枚举文本）、添加、批量设置（逐项回报成败）、移除、排序、复制，以及 **`probe_enum` 插件联动探针**（专治 Particular/Stardust 等重度插件）
-- [x] `ae_render_visual`：单帧 PNG / 多时间点截帧 + `sharp` 自动拼**时间轴接触表**、**1:1 局部放大裁切图**、**精确坐标 RGBA 采样**
+| 目录或文件 | 主要职责 |
+| --- | --- |
+| `scripts/` | Windows 和 macOS 的源码安装、更新、卸载脚本。安装通过目录链接接入 CEP 和制作手册。 |
+| `cep/CSXS/manifest.xml` | 扩展标识 `com.aemcp.studio`、面板入口和宿主加载入口。 |
+| `cep/index.html`、`cep/panel.js`、`cep/library-ui.js` | 双语面板、连接状态、脚本权限提示、队列、日志与片段库。 |
+| `server/index.mjs`、`server/tools/` | MCP 传输方式、默认制作指令、工具注册及参数校验。 |
+| `server/bridge-client.mjs`、`platform/` | 发现面板、发送请求、检测弹窗和查找本地程序。Windows 使用系统窗口接口，macOS 使用 System Events。 |
+| `server/services/` | 图像处理、音频分析、预览编码、快照、素材与片段管理。 |
+| `library/bundled/`、`library/user/` | 内置片段和用户数据。用户目录还包含素材路径与索引，替换安装目录前应保留。 |
+| `skills/ae-mcp-studio/` | [制作手册](../skills/ae-mcp-studio/SKILL.md)与按需阅读的合成、脚本和插件经验。 |
 
-### Phase 2：高频创作核心原语（15 个工具，覆盖日常全量编辑）
-- [x] `ae_layer`：统一建层（pure solid/null/adjustment/text/shape/AV/camera/light/3D mesh）、原生 `Layer.id` 寻址、现代任意层 **Track Matte** 绑定、批量属性/开关修改、错帧（stagger）、预合成、时间重映射
-- [x] `ae_property`：通用属性读写、完整属性树导出、X/Y 尺寸分离
-- [x] `ae_keyframe`：关键帧读写、**Cubic-Bezier `[x1,y1,x2,y2]` → AE Speed/Influence 精确换算**、切线、时间平移/缩放/反转
-- [x] `ae_expression`：写表达式并即时求值验错、跨层绑定、全工程表达式体检、`autoFixExpressions`
-- [x] `ae_shape`：**`explode_groups`（类似 Explode Shape Layers：拆组为独立图层 + 组内 Transform 合并 + 几何中心自动归锚点）** + **全 10 种形状路径修改器** + 虚线/锥度/波浪/渐变
-- [x] `ae_text`：正文与 `TextDocument` 样式、AE 26+ 可变字体轴、文本动画器 + **范围 / 摆动（Wiggly）/ 表达式（Expression）3 种选择器**
-- [x] `ae_mask`：蒙版增删改查、路径顶点与切线读写、路径变形及羽化/扩展关键帧
-- [x] `ae_3d`：3D 渲染器查询与切换（Classic `ADBE Ernst` / Advanced 3D / Cinema 4D `ADBE Calder`）、摄像机、灯光/环境光、3D 材质，以及 **跨合成世界空间相机与灯光同步（`link_camera`）** 和 **混合 3D 渲染器隔离预合成（`hybrid_precomp`）**
-- [x] `ae_footage`：单文件/文件夹/图像序列导入、离线检测、重载、替换（含表达式修复）、解释参数、代理管理
-- [x] `ae_item`：工程面板文件夹归档、重命名、标签/备注、删除、在查看器激活打开
-- [x] `ae_marker`：合成/图层标记增删查与时间吸附跳转
-- [x] `ae_guide`：合成/图层参考线增删改查（AE 26.5+）
-- [x] `ae_render_queue`：渲染队列增删改查/停控、模板查询、MOGRT 参数暴露与导出
-- [x] `ae_app`：清缓存/内存、查看器设置（缩放/通道/曝光）、`executeCommand` 菜单逃生舱、偏好读写
-- [x] `ae_batch`：高可靠串行批处理（单 Undo 事务、支持失败策略 `stop`/`continue`）
+### 宿主加载的 9 个模块
 
-### Phase 3：差异化杀手锏 & 双平台验收（4 组增强 + 工艺 Skill + macOS 验证）
-- [x] `ae_render_visual` 增强：`aerender` / 帧序列 + `ffmpeg` 后台轻量预览 MP4、洋葱皮运动轨迹叠加图（Onion Skin）、Alpha 灰度分离图、参考图半透/Diff 对比、系统剪贴板读图（Win/Mac）
-- [x] `ae_audio`：`ffmpeg` + `fft.js` / `music-tempo` 分频段卡点检测打 Marker、能量包络关键帧、`srt-parser-2` + LRC 歌词轴批量对齐导入
-- [x] `ae_assets` & `ae_preset`：索引本地明文扩展素材包（Motion Bro `pack.json` / AEViewer Packs / 私人 `.ffx` 与音效库，含重定位回退），按关键词检索、`.mp4` 预览帧条提取、一键导入 `.aep`/`.ffx`/音效，以及系统 User + Built-in `.ffx` 预设检索应用
-- [x] `ae_library` & 工艺 Skill 骨架：个人表达式与 ExtendScript 片段复用库（8 个 MIT 内置配方 + `promote_recent` 将成功执行的 `ae_eval_jsx` 一键沉淀为参数化模板） + 渐进披露 `skills/ae-mcp-studio/`（`SKILL.md` 协作纠偏沉淀机制 + `compositing-architecture.md` + `extendscript-gotchas.md` + `field-notes.md`）
-- [ ] macOS 实机验证：`scripts/install.sh` + `platform/mac.mjs` 已完成静态代码与导出审计，待在真实 macOS 设备实机跑通验收
+`cep/jsx/host.jsx` 按下列次序加载模块，记录成功的模块和加载错误。修改 JSX 后可点击「重载 JSX / Reload JSX」。更新面板界面后重新打开面板，更新 Server 后重启客户端。
 
----
+| 加载次序 | 模块与职责 |
+| --- | --- |
+| 1–2 | `vendor/json2.js` 提供 JSON 支持。`core.jsx` 负责对象定位、属性寻址、值转换和自定义脚本执行。 |
+| 3–5 | `project_comp.jsx` 管理工程与合成，`effect.jsx` 操作效果，`render_io.jsx` 负责插件扫描、临时旁路和 PNG 导出。 |
+| 6–7 | `layer_prop.jsx` 处理图层、属性、关键帧与表达式。`shape_text_mask.jsx` 处理形状、文字和蒙版。 |
+| 8–9 | `scene3d_io.jsx` 涵盖三维场景、素材、标记、队列、应用和批处理。`phase3_io.jsx` 承接音频、字幕、素材包、预设和片段应用。 |
 
-## 4. 已知 AE / 插件深坑备忘（防踩坑清单）
+## 3. 按任务查找工具
 
-| 痛点 | 根因 | 本仓库解法 |
-|---|---|---|
-| 多级 `ADBE` 路径报“没有属性” | 只检查前缀 `ADBE ` 就直接 `layer.property(s)`，未跳过含 `.` 的复合路径 | `core.jsx` 仅在 `s.indexOf(".") === -1` 时直查，含 `.` 统一走分段遍历 |
-| 第三方插件模态弹窗卡死 60 秒 | `app.beginSuppressDialogs()` 对 C++ 插件（如 Particular 500px 警告）无效 | 4 秒 OS 级弹窗看门狗主动中止等待并回传弹窗正文 |
-| 快照操作偷换当前 `.aep` 路径 | `app.project.save(new File(tmp))` 会改变 AE 内部激活文件路径 | 仅原地 `save()` 后由 Node `fs.copyFile` 备份副本 |
-| 舞台多屏切片奇数宽高发虚 | 默认中心锚点换算易出现 `.5` 像素偏移 | 嵌套主合成统一设左上角 `[0,0]` 锚点 + `[-x, -y]` 位置 |
-| `ae_eval_jsx` 黑盒失败 | 裸 `evalScript` 仅返回 `"EvalScript error."` 缺少行号上下文 | `try/catch` 提取 `err.line` 与出错源码行并返回结构化错误信封 |
-| `Property.canSetValue` 恒为假 | AE ExtendScript 属性对象没有 `canSetValue` API（返回 `undefined`） | 用 `propertyType === PROPERTY` 且 `propertyValueType` 非 `NO_VALUE`/`CUSTOM_VALUE` 判可写 |
-| 链式三元 `? : ? :` 判断错位 | Adobe ES3 引擎把无括号链式三元按**左结合**解析 | 统一改写为 `if / else if` 辅助函数并在 `es3-check` 自动化拦截 |
-| AE 2027 Classic 3D 匹配失败 | `comp.renderers` 返回 `"ADBE Ernst"` / `"ADBE Calder"` / `"ADBE Advanced 3d"`，不含 `"Classic"` 字样 | `matchRendererName` 显式映射 `classic -> ADBE Ernst` |
-| 跨合成表达式 `cameraOption.depthOfField` 报错 | AE 表达式中摄像机/灯光部分子属性在未启用或特定渲染器下不暴露驼峰属性名与中文环境匹配名 | 统一用原生数值索引 `c("ADBE Camera Options Group")(mOpt.propertyIndex)` 实现语言无关同步 |
-| 中文版 AE 内置预设检索不到英文名 | AE 2027 本地化安装会把内置 `.ffx` 文件名中文化（如 `淡入.ffx`） | `ae_preset` 检索同时索引英文目录名与本地化文件名 |
+同一类操作通常共用一个工具，通过 `action` 选择具体动作。以下按工作顺序列出全部 26 个工具，参数以 `server/tools/` 中的定义为准。
 
----
+| 任务 | 工具 |
+| --- | --- |
+| 检查连接和弹窗、操作 AE 界面 | `ae_status`、`ae_dialog`、`ae_app` |
+| 管理工程、项目条目与合成 | `ae_project`、`ae_item`、`ae_comp` |
+| 建层、定位属性和制作动画 | `ae_layer`、`ae_property`、`ae_keyframe`、`ae_expression` |
+| 制作形状、文字、蒙版和效果 | `ae_shape`、`ae_text`、`ae_mask`、`ae_effect` |
+| 设置三维场景、时间标记与参考线 | `ae_3d`、`ae_marker`、`ae_guide` |
+| 导入素材、查找本地资源和应用预设 | `ae_footage`、`ae_assets`、`ae_preset` |
+| 分析音频与字幕、管理可复用片段 | `ae_audio`、`ae_library` |
+| 检查画面、预览视频和管理渲染队列 | `ae_render_visual`、`ae_render_queue` |
+| 批量执行宿主操作、运行自定义 ES3 脚本 | `ae_batch`、`ae_eval_jsx` |
 
-## 5. 验收里程碑 & 进展记录
+## 4. 制作和排障时要核对什么
 
-- **Phase 1 验收基准**：使用一个含 Trapcode Particular 的真实商业工程验证：
-  1. `ae_status` 正常连接 AE 2027，且与其他已安装的 AE MCP 扩展互不冲突；
-  2. `ae_effect` 读取 Particular 全部参数及 `probe_enum` 探测可用值；
-  3. 故意在 `ae_eval_jsx` 触发语法/运行时错误，毫秒级收到带精确行号的错误信封；
-  4. `ae_render_visual` 一次输出接触表与 1:1 局部放大裁切图；
-  5. `ae_project(action: "snapshot")` 备份 `.aep` 后当前打开路径保持原项目不变。
-- **进展记录**：
-  - `2026-11-30` (v0.1.0)：完成 Phase 1 全部底座代码、Win/Mac 安装脚本、CEP Junction 安装与 `ae-studio` 并行注册、`npm test` 5/5 通过；并在 **AE 2027 (`27.0x78`)** 实机验收通过（JSX 热重载、`ae_status`、Particular 1,985 参数读取、`ae_eval_jsx` 第 2 行精准报错、`ae_render_visual` 接触表、非劫持快照与 4s 弹窗看门狗自动确认恢复）。
-  - `2026-11-30` (v0.2.0)：完成 **Phase 2 全部 15 个高频创作原语（工具总数达 22 个）**、`npm test` 6/6 通过；并在 **AE 2027 (`27.0x78`)** 实机端到端验证通过（8 个 ES3 JSX 模块零错热重载、`ae_shape` 修饰器 + `explode_groups` 自动归锚点、`ae_keyframe` Cubic-Bezier 换算、`ae_text` 摆动/表达式选择器、`ae_layer` 现代 Track Matte + 错帧、`ae_3d` 镜头/灯光、`ae_expression`/`ae_marker`/`ae_batch`）。
-  - `2026-11-30` (v0.3.0)：完成 **Phase 3 全部 4 组差异化工具（总计 26 工具 + 9 个 ES3 JSX 模块）+ `skills/ae-mcp-studio/` 工艺手册**、`npm test` 10/10 通过；并在 **AE 2027 (`27.0x78`)** 实机验收通过（`ae_3d` 混合渲染器隔离预合成 + 父级 Null 世界空间相机同步 `0.000px` 误差、`ae_render_visual` 洋葱皮/Alpha 分离/4 宫格参考对比/H.264 预览 MP4、`ae_audio` 120 BPM 卡点/包络/LRC 字幕、`ae_assets` 实库索引 20 个 Motion Bro 素材包 10,014 项及 `.mp4` 预览帧提取、`ae_preset` 679 项内置预设检索与应用、`ae_library` 表达式模板套用）；待后续在 macOS 真机复核 `platform/mac.mjs` 与 `install.sh`。
-  - `2026-12-01` (v0.3.1)：第三方插件 GUI 渲染守卫与 aerender 自动绕行、Red Giant Universe 危险名单（可配置）、无界面 `AfterFX.com -noui -r` 插件工作流；详见 `CHANGELOG.md`。
+### 连接、超时与工程状态
+
+- **确认连接。** `ae_status` 同时报告面板状态、宿主信息与环境诊断。面板忙时可能跳过宿主查询。要验证能否读取工程，查看 `hostStatus`，有活动合成时核对 `activeComp` 中的名称、尺寸、时长和图层数。
+- **识别弹窗。** 默认策略为 `notify`。启用弹窗检测的请求默认在 4 秒后开始检查，发现阻塞时报告窗口信息。AE 自身的弹窗抑制可能无法处理第三方插件窗口。收到 `BLOCKED_BY_DIALOG` 后，先核对弹窗与工程状态，再决定是否继续。
+- **处理超时。** 客户端停止等待时，已送入 AE 的脚本仍可能运行。面板会等待宿主回调，超时后手动「重置队列」可释放当前执行位置。重试前先读回已改内容，避免重复建层。
+- **核对失败范围。** `FAIL __eval` 表示自定义脚本返回失败。查看错误消息及可用的 `line`、`sourceLine`。通用 `EvalScript error.` 不会触发自动重放。批处理共用撤销组。
+- **创建快照。** `ae_project` 的 `snapshot` 操作默认先原地保存已命名工程的改动，再由 Node 复制到 `.ae-studio-snapshots/`。复制时当前工程路径保持不变。
+
+### 保留可编辑的原生动画
+
+- 用合成和图层 ID 定位对象。插入图层后索引可能改变，名称重复时尤其需要核对 ID。多级属性可用完整路径或分段数组，名称本身含点时优先用数组。
+- 基础位移、缩放和效果动画可用少量原生关键帧。工具会将三次贝塞尔控制点换算成 AE 的速度和影响度。属性联动可用表达式。位置分离后，按实际维度分别读取 `xPosition`、`yPosition` 和 `zPosition`，只查总位置可能漏掉各轴的动画。
+- 先读取效果实例的 `matchName`、值类型、范围和已有关键帧。工具返回的 `canSetValue` 是根据属性类型推断的。下拉参数的 `probe_enum` 会尝试写入候选值，并在结束时尝试恢复原值。
+- 使用 ExtendScript 时按 ES3 编写。复杂条件分成 `if / else`，避免引擎对连续三元运算的解释差异。检查宿主是否提供所需 API，尤其是参考线、可变字体轴和参数化网格。
+
+### 多屏、三维与本地化
+
+- **LED 切片。** `slice_screens` 给嵌套主合成设置左上角锚点 `[0, 0]` 和位置 `[-x, -y]`。使用整数屏幕坐标可避免奇数尺寸产生半像素偏移。可添加参考层核对屏幕边界。
+- **混合渲染器。** 先读取 `comp.renderers`。部分环境将 Classic 3D 和 Cinema 4D 分别列为 `ADBE Ernst`、`ADBE Calder`。局部挤出可用 `hybrid_precomp` 隔离到子合成，关闭折叠变换并同步摄像机。
+- **跨合成联动。** 同步摄像机和灯光时，脚本通过选项组与原生属性索引生成表达式。预合成层有时间伸缩或时间重映射时，再对照关键时刻的画面。
+- **预设检索。** 预设按实际文件名、目录类别和来源匹配。中文版 AE 中英文名称可能搜不到对应的 `.ffx`，可改用本地化名称或指定完整路径。
+
+### 分清三种渲染路径
+
+| 场景 | 当前行为 |
+| --- | --- |
+| AE 界面内取帧 | 一般合成可直接导出 PNG。Node 使用 sharp 检查文件完整性，生成联系表、局部裁切、洋葱皮、Alpha 视图和参考图对比。 |
+| 后台渲染与 MP4 预览 | 默认策略检测到已启用且命中风险名单的插件时，会尝试使用 `aerender` 读取已保存工程。后台抽帧和 MP4 编码均需 FFmpeg。帧序列模式的预览不含音轨。 |
+| AE 渲染队列 | 支持添加、修改、查询、移除、暂停、继续和停止。`render: true` 用于勾选项目。当前工具没有直接启动队列的动作。 |
+
+Red Giant Universe 曾在部分环境中导致界面挂起。默认名单可通过用户目录下 `ae-mcp-studio/config.json` 的 `guiHazardPatterns` 调整。后台抽帧默认对至多 3 帧逐帧发起渲染，更多帧按区间渲染再按解码帧序号提取。选择临时旁路时，工具在输出后尝试恢复效果开关，应检查恢复结果。
+
+## 5. 版本沿革与验证范围
+
+**基线回归。** 2026-12-24 在 Windows 和 Node.js 24.16.0 下运行标准离线测试，50 项通过、3 项跳过、0 项失败。跳过项为 FFmpeg 实际解码、完整 ES3 语法解析和真实 AE 宿主验证。仓库 CI 目前使用 Windows 和 Node.js 22。
+
+以下为当时版本的记录。早期实测以 Windows 上的 AE 2027（`27.0x78`）为主，数据仅对应各自测试环境。
+
+| 日期与版本 | 已记录的结果 |
+| --- | --- |
+| 2026-12-08 · 标签后源码 | 原生 CEP 接口加载 9 个模块。中英文切换、脚本权限提示和示例动画的 6 帧联系表有实测记录。 |
+| 2026-12-03 · v0.3.2 | 发布时以离线测试覆盖队列、关键帧、属性路径和预览恢复。发布后在隔离的 AE 2027 环境复测了属性寻址及关键帧。 |
+| 2026-12-01 · v0.3.1 | 增加插件风险扫描、后台取帧和临时旁路恢复。 |
+| 2026-11-30 · v0.3.0 | 达到 26 个工具、9 个模块。10 项测试通过。实测混合三维、MP4、Alpha 视图、音频与字幕、片段复用，索引 20 个素材包的 10,014 项内容及 679 个内置预设。 |
+| 2026-11-30 · v0.2.0 | 达到 22 个工具，6 项测试通过。实测形状拆组、曲线、文字选择器、轨道遮罩、错帧、摄像机、灯光和批处理。 |
+| 2026-11-30 · v0.1.0 | 首批 7 个工具，5 项测试通过。实测 JSX 重载、读取 Particular 的 1,985 个参数、脚本报错定位、联系表、工程快照和弹窗处理。 |

@@ -1,4 +1,4 @@
-﻿# Property path contract (0.3.2)
+# Property path contract (0.3.2)
 
 `resolveProperty(layer, ref)` returns the native Property/PropertyGroup (or the root for an empty array), without copying or mutating it. Inputs come from the existing property/keyframe/expression/audio/panel tools and the project's alias table. `stepProperty(group, segment)` remains available to effects, shapes, text selectors and masks.
 

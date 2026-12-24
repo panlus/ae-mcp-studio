@@ -2,50 +2,56 @@
 
 [简体中文 README](../README.md) | [English README](../README.en.md)
 
-> 适用版本 v0.3.2｜实测环境：Windows 11 + After Effects 2025–2027（v0.3.2 已在 AE 2027 隔离无界面环境复测属性解析与关键帧核心链路）｜macOS 尚未实机验证
+> 本页适用于 `main` 源码。版本号仍为 0.3.2，包含 [v0.3.2 发布后新增的部署与诊断功能](../CHANGELOG.md)。Windows 11 上的 AE 2027（`27.0x78`）已实测属性寻址、关键帧、面板权限提示和联系表。AE 2024（`24.2.1`）有项目试用记录。macOS 脚本尚待真机验证。
 
-这个工具让 AI 助手（Claude、Gemini、Codex 或任何支持 MCP 的客户端）直接操作你正在使用的 After Effects：建合成、做动画、写表达式、按音乐卡点、调用本地素材包，并且**自己出图检查结果**。
+通过 AE MCP Studio，你可以让支持本地 MCP 的 AI 助手在 After Effects 中建合成、做动画、写表达式、按音乐卡点、调用本地素材包，并出图检查结果。
+
+希望由 AI 助手完成安装和配置时，请按操作系统复制[部署与更新提示词](AGENT-SETUP.md)。手动安装步骤见第 1 节。
 
 > [!IMPORTANT]
-> **首次使用必做：开启 AE 脚本文件写入权限**
+> **首次使用请开启 AE 脚本读写和网络权限**
 >
 > - **Windows**：`编辑 → 首选项 → 脚本和表达式`（英文版：`Edit → Preferences → Scripting & Expressions`）
 > - **macOS**：`After Effects → 设置/首选项 → 脚本和表达式`（英文版：`After Effects → Settings / Preferences → Scripting & Expressions`）
 >
 > 务必勾选 **「允许脚本写入文件和访问网络」**（`Allow Scripts to Write Files and Access Network`），点「确定」（必要时重启 AE）。
 >
-> 不勾选这项时，`ae_status` 看起来仍能连接，但一到出图检查（`ae_render_visual`）、保存/另存工程或添加渲染队列输出就会报错或弹出权限拦截窗口。
+> 若面板上出现黄色权限提示，请确认上述设置后点「重载 JSX」。即使 `ae_status` 显示已连接，权限关闭时出图、保存工程和设置渲染输出仍可能失败。
 
 ---
 
-## 1. 安装
+## 1. 安装与验证
 
-### 1.1 准备
-- Node.js 18 以上（推荐 22/24）
-- After Effects 2025 以上
-- `ffmpeg` 在 PATH 里（音频分析、预览视频需要；Windows 可用 `winget install Gyan.FFmpeg`）
-- 按上方提示在 AE 中开启 **「允许脚本写入文件和访问网络」**
+### 1.1 准备环境
+
+- 安装 After Effects（推荐 2025 或更高版本），开启上方的脚本权限。
+- 准备 Git、npm 和 Node.js 20.9.0 或以上版本（推荐 22 或 24）。安装脚本只检查 Node.js 主版本是否达到 18，当前锁定的图像依赖 `sharp` 要求至少 20.9.0。
+- 在 AE 界面中为原生图形输出单帧或联系表无需 FFmpeg。音频解码、MP4 预览和 `aerender` 后台抽帧需要 FFmpeg。需要时将 `ffmpeg` 加入 PATH，Windows 可用 `winget install Gyan.FFmpeg` 安装。
 
 ### 1.2 安装面板与服务
-```powershell
+
+在终端中克隆仓库并进入安装目录。
+
+```bash
 git clone https://github.com/panlus/ae-mcp-studio.git
 cd ae-mcp-studio
-npm install
-powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 ```
-面板直接调用 AE CEP 运行时原生接口，**无需手动下载 `CSInterface.js`**（详见 [第三方说明](../THIRD_PARTY_NOTICES.md)）。
 
-安装脚本会做三件事：
-1. 打开 CEP 调试模式（`PlayerDebugMode`）。面板没有签名，必须开这个模式才能加载；
-2. 把 `cep/` 以目录联接（Junction）的方式链接到 `%APPDATA%\Adobe\CEP\extensions\com.aemcp.studio`；
-3. 把 AI 工艺手册 `skills/ae-mcp-studio/` 链接到 `~/.agents/skills/`。
+按系统运行对应的安装命令。
 
-重启 AE，打开 **窗口 → 扩展 → AE MCP Studio**。面板显示已连接，就说明桥接起来了，**这个面板要一直开着**。
+| 系统 | 安装命令 | 面板链接位置 |
+| --- | --- | --- |
+| Windows PowerShell | `powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1` | `%APPDATA%\Adobe\CEP\extensions\com.aemcp.studio` |
+| macOS 终端 | `bash ./scripts/install.sh` | `~/Library/Application Support/Adobe/CEP/extensions/com.aemcp.studio` |
 
-卸载：`scripts\uninstall.ps1`（macOS 用 `uninstall.sh`）。
+脚本按需安装依赖、打开 CEP 调试模式（`PlayerDebugMode`），并链接面板和 AI 工艺手册。`main` 直接使用 AE 内置 CEP 接口，无需下载 `CSInterface.js`。请保留安装目录，重启 AE 后打开「窗口 → 扩展 → AE MCP Studio」，使用期间保持面板打开。
+
+面板的英文菜单路径为 `Window → Extensions → AE MCP Studio`。工艺手册链接位于 `~/.agents/skills/ae-mcp-studio`。面板使用的原生接口见[第三方说明](../THIRD_PARTY_NOTICES.md)。
 
 ### 1.3 接入 AI 客户端
-在客户端的 MCP 配置里加上（路径换成你的实际路径）：
+
+安装脚本会打印配置示例。使用本地 `stdio` 时，客户端会按需启动服务。以下示例适用于采用 `mcpServers` 的 JSON 配置。请将示例路径改为实际的绝对路径，将 `ae-studio` 合并到已有服务列表中。其他格式见 [AI 辅助部署指南](AGENT-SETUP.md)。
+
 ```json
 {
   "mcpServers": {
@@ -56,10 +62,31 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
   }
 }
 ```
-也可以用 HTTP 模式：`npm run start:http`，地址是 `http://127.0.0.1:47930/mcp`。
 
-### 1.4 验证
-对 AI 说：「调用 ae_status 看看连接状态」。返回 `connected: true` 和 AE 版本号就说明一切正常。
+如果客户端使用 Streamable HTTP，请在仓库目录执行 `npm run start:http`，保持服务运行并连接 `http://127.0.0.1:47930/mcp`。
+
+### 1.4 做一次端到端测试
+
+完全退出并重新打开 AI 客户端，打开一个已有合成。等面板显示「就绪 / READY」后，发给助手下面这段话。
+
+> 请先调用 `ae_status`，读取当前合成的名称、分辨率、时长和图层数。确认后新建一个 5 秒的独立合成，画一个圆，在第 0 秒和第 4 秒各设置一个原生贝塞尔位置关键帧，让圆从左向右移动，起步和停止都有缓动。请用 `ae_render_visual` 输出第 0、2、4 秒的联系表，告诉我图片路径。保留原合成不变，不要自动保存工程。
+
+按顺序检查结果。
+
+1. **读取工程**　核对助手读出的合成信息。`connected: true` 只说明桥接已响应。可从 `diagnostics.issues` 查看报错和修复建议。若 `hostStatus.activeComp` 为空，先激活要读取的合成，关闭弹窗，等 AE 空闲后重试。
+2. **编辑动画**　在新合成中展开圆形图层的「位置」。应有两个原生关键帧，播放或查看速度曲线可检查缓动。
+3. **输出预览**　打开助手返回的图片路径，确认三个时刻圆形分别位于左侧、中间和右侧。联系表只展示取样时刻的画面。
+
+### 1.5 更新与卸载
+
+更新前保存工程。使用 Git 安装且没有本地修改时，在仓库目录运行下表中的更新命令。更新后重新打开面板并重启 AI 客户端。旧标签或 ZIP 安装缺少更新条件时，参见[更新提示词](AGENT-SETUP.md)。
+
+| 系统 | 更新 | 移除 CEP 面板链接 |
+| --- | --- | --- |
+| Windows PowerShell | `powershell -ExecutionPolicy Bypass -File .\scripts\update.ps1` | `powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1` |
+| macOS 终端 | `bash ./scripts/update.sh` | `bash ./scripts/uninstall.sh` |
+
+卸载脚本只移除 CEP 面板链接。客户端中的 `ae-studio` 配置、工艺手册链接、CEP 调试设置和安装目录均保留。若要删除源码，先备份 `library/user` 中的个人片段，再核对并移除仍指向该目录的配置和链接。
 
 ---
 
@@ -71,51 +98,60 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 | 合成与时间 | `ae_comp` `ae_marker` `ae_guide` `ae_render_queue` | 新建/修改合成、体检、标记、参考线、渲染队列、LED 拼屏切片 |
 | 图层与动画 | `ae_layer` `ae_property` `ae_keyframe` `ae_expression` `ae_text` `ae_shape` `ae_mask` `ae_3d` | 建层、属性读写、贝塞尔缓动、表达式（含验错）、文字动画器、形状、蒙版、三维/摄像机 |
 | 插件与素材 | `ae_effect` `ae_preset` `ae_assets` `ae_footage` `ae_item` `ae_library` | 加特效与调参、探测下拉选项、预设、素材包检索导入、素材替换、项目分箱、片段库 |
-| 视觉与音频 | `ae_render_visual` `ae_audio` | 单帧、联系表、局部放大、像素采样、洋葱皮、和参考图对比、预览视频；节拍分析、音频包络、字幕导入 |
+| 视觉与音频 | `ae_render_visual` `ae_audio` | 单帧、联系表、局部放大、像素采样、洋葱皮、和参考图对比、预览视频。节拍分析、音频包络、字幕导入 |
 | 兜底 | `ae_eval_jsx` `ae_batch` `ae_app` | 执行任意 ES3 脚本、批量合成一步撤销、清缓存、菜单命令 |
+
+`ae_render_queue` 可以管理队列和控制正在进行的渲染。`render: true` 只勾选队列项。请在 AE 的渲染队列里点击「渲染」启动任务，或单独使用 `aerender`。
 
 ---
 
 ## 3. 推荐工作流
 
 ### 3.1 和 AI 协作的基本节奏
-1. **先看现状**：让 AI 先调 `ae_status` 和 `ae_comp(info)`，不要让它凭空猜。
-2. **重要操作前快照**：`ae_project(action="snapshot")`，在原地保存后另复制一份带时间戳的 `.aep`，不会改动你当前打开的工程路径。
-3. **分步搭建，每步出图**：`ae_render_visual(action="contact_sheet", times=[...])`，AI 看图后再改。
-4. **表达式零报错**：收尾时跑 `ae_expression(action="validate")`。
-5. **稳定后再存版本**：例如另存为 `xxx_v2.aep`，不要覆盖原工程。
+
+1. **先看现状**　让 AI 先调 `ae_status` 和 `ae_comp(info)`，不要让它凭空猜。
+2. **重要操作前快照**　`ae_project(action="snapshot")`，在原地保存后另复制一份带时间戳的 `.aep`，不会改动你当前打开的工程路径。
+3. **分步搭建，每步出图**　通过 `ae_render_visual(action="contact_sheet", times=[...])` 输出联系表。若客户端不能直接读取图片，请按返回路径打开查看。
+4. **检查表达式**　使用了表达式时，收尾前运行 `ae_expression(action="validate")`。
+5. **稳定后再存版本**　例如另存为 `xxx_v2.aep`，不要覆盖原工程。
 
 ### 3.2 让 AI 帮你做一条节奏快剪（示例提示词）
+
 > 「先分析 `music.wav` 的节拍（`ae_audio analyze_beats`），然后在 `MAIN` 合成里按每 2 拍一个镜头做大字快剪，中英双语，主色紫色。做完给我出一张 24 格联系表，并验证表达式。」
 
 ### 3.3 卡点
-- `ae_audio(action="analyze_beats", applyMarkers=true)`：在合成上打节拍标记；
-- 表达式可以读 `thisComp.marker` 做节拍冲击缩放；
+
+- `ae_audio(action="analyze_beats", applyMarkers=true)`：在合成上打节拍标记。
+- 表达式可以读 `thisComp.marker` 做节拍冲击缩放。
 - 音效素材（比如 Motion Bro）往往在文件开头有 0.1–1 秒空白，**要按音效最响的那一刻对齐节拍，不能按文件开头**。
 
 ### 3.4 素材包
-`ae_assets(action="roots")` 会自动发现 Motion Bro / AEViewer 等目录；`search` 按关键词检索，`preview` 出预览条，`import` 一键导入到合成里。
+
+`ae_assets(action="roots")` 会自动发现 Motion Bro / AEViewer 等目录。`search` 按关键词检索，`preview` 出预览条，`import` 一键导入到合成里。
 
 ---
 
 ## 4. 第三方插件须知（重要）
 
-- **Deep Glow、BCC、Sapphire、Trapcode** 等可以正常用：添加时工具会自动解除对话框屏蔽，渲染检查也在 AE 界面里完成。
-- **Red Giant Universe** 在参考机器上，无论手动还是脚本，添加或渲染都会让 AE 界面永久卡死（它连接本机授权服务失败）。所以默认：
-  - `ae_effect add` 会拒绝添加 Universe（报 `GUI_HAZARD_EFFECT`）；
-  - `ae_render_visual` 遇到含 Universe 的合成，会**自动改用 aerender** 在独立进程里出帧（需要先存盘）。
-- 名单可以按用户配置：`%APPDATA%\ae-mcp-studio\config.json`
+- **Deep Glow、BCC、Sapphire、Trapcode** 在测试环境中可用。添加或在 AE 界面中渲染第三方效果时，工具会临时允许显示对话框。
+- **Red Giant Universe** 在测试机上曾导致 AE 界面无响应。`ae_effect add` 默认拒绝添加名单内的效果（`GUI_HAZARD_EFFECT`）。`ae_render_visual` 检测到启用的名单内效果时，默认改用 `aerender` 和 FFmpeg 在独立进程里出帧。请先将最新改动保存到磁盘。
+- 可以在 `%APPDATA%\ae-mcp-studio\config.json` 或 macOS 的 `~/Library/Application Support/ae-mcp-studio/config.json` 中调整名单。
+
   ```json
   { "guiHazardPatterns": ["^Universe_", "^RG_UNI_", "^MX_UNI_", "^uni\\."] }
   ```
-  写成 `[]` 就关闭这道防护（比如你的 Universe 授权正常时）。
+  将 `guiHazardPatterns` 设为 `[]` 会关闭这道防护。
 
-### 4.1 用无界面 AE 加危险插件
-关掉 AE 界面后执行：
+### 4.1 用无界面 AE 添加插件（Windows 示例）
+
+保存工程并关闭 AE 界面。按实际版本和脚本位置调整示例路径。
+
 ```powershell
 & "C:\Program Files\Adobe\Adobe After Effects 2027\Support Files\AfterFX.com" -noui -r "D:\path\pass.jsx"
 ```
-注意必须用 `AfterFX.com`，用 `AfterFX.exe -noui -r` 不会执行脚本。`pass.jsx` 的骨架：
+
+以下是 `pass.jsx` 的结构示例。
+
 ```javascript
 (function () {
     app.open(new File("D:/proj/promo_v1.aep"));
@@ -124,7 +160,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
     app.quit();
 })();
 ```
-然后用 aerender 出片：
+
+另存后用 `aerender` 输出。
+
 ```powershell
 & "C:\Program Files\Adobe\Adobe After Effects 2027\Support Files\aerender.exe" -project "D:\proj\promo_v2.aep" -comp "MAIN" -output "D:\proj\render\promo_v2.mp4"
 ```
@@ -135,22 +173,23 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
 
 | 现象 | 处理 |
 |---|---|
-| `BRIDGE_NOT_RUNNING` | AE 里没打开 **AE MCP Studio** 面板，或面板被关掉了 |
-| `ae_status` 已连接，但一出图（`ae_render_visual`）或保存工程就报错/弹窗 | 检查 AE 是否已勾选 **「允许脚本写入文件和访问网络」**（见顶部必做提示） |
-| 运行 `install.ps1` / `install.sh` 仍提示缺少 `CSInterface.js` 或哈希不匹配 | 检查是否使用旧版安装脚本；当前版本无需手动下载该文件，请使用当前版本的安装脚本重新安装 |
-| `ExtendScript timeout … blocked by a modal dialog` | 看 AE 有没有弹窗；用 `ae_dialog(action="detect")` 读取弹窗标题；如果看不到窗口、AE 也不响应，就是卡死了，强制结束 AE 后重开（重要操作前先存盘或快照） |
+| `BRIDGE_NOT_RUNNING` | 先启动 AE 并打开 **AE MCP Studio** 面板，等就绪后重试。 |
+| `ae_status` 已连接，但出图或保存工程时报错 | 检查 AE 是否已勾选 **「允许脚本写入文件和访问网络」**（见顶部必做提示） |
+| 运行 `install.ps1` / `install.sh` 仍提示缺少 `CSInterface.js` 或哈希不匹配 | 检查是否使用了旧标签的安装脚本。当前 `main` 直接使用原生 CEP 接口。 |
+| `ExtendScript timeout … blocked by a modal dialog` | 检查 AE 弹窗和正在运行的任务，可用 `ae_dialog(action="detect")` 辅助排查。超时后先核对工程是否已有改动，再决定是否重试。 |
 | `GUI_HAZARD_RENDER_BLOCKED` / `GUI_HAZARD_EFFECT` | 合成里有危险名单中的插件，见第 4 节 |
 | `AERENDER_NEEDS_SAVE` | aerender 读的是磁盘上的 `.aep`，先 `ae_project(action="save")` |
-| 改了 `cep/jsx/*.jsx` 没生效 | 面板点 **Reload JSX**，或 `ae_project(action="reload_jsx")` |
+| 改了 `cep/jsx/*.jsx` 没生效 | 面板点 **重载 JSX / Reload JSX**，或 `ae_project(action="reload_jsx")` |
 | 改了 `server/*.mjs` 没生效 | 重启 AI 客户端的 MCP 连接 |
 | 中文 AE 搜不到内置预设 | `ae_preset` 同时索引本地化文件名，可以用中文或分类搜索 |
 
 ---
 
 ## 6. 安全提醒
+
 - `ae_eval_jsx` 能以你的权限执行任意脚本，只接入你信任的 AI 客户端。
-- 桥接只监听 `127.0.0.1`，每次启动都会生成随机令牌；HTTP 模式不要绑定到局域网地址。
+- 桥接只监听 `127.0.0.1`，每次启动都会生成随机令牌。HTTP 模式不要绑定到局域网地址。
 
 ## 7. 给 AI 的工艺手册
-`skills/ae-mcp-studio/SKILL.md` 和 `references/` 记录了混合三维预合成、ES3/AE 2027 的坑、实战经验。AI 被你纠正后，会**提议**把经验写进 `references/field-notes.md`，经你确认后才会写入。
 
+`skills/ae-mcp-studio/SKILL.md` 和 `references/` 记录了混合三维预合成、ES3/AE 2027 的坑、实战经验。AI 被你纠正后，会**提议**把经验写进 `references/field-notes.md`，经你确认后才会写入。

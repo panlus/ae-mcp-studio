@@ -11,25 +11,25 @@ An MCP server + CEP panel for professional motion design: build comps, animate, 
 >
 > ![contact sheet](docs/media/contact-sheet.jpg)
 
-**Status:** v0.3.2 · Windows 11 + After Effects 2025–2027 (v0.3.2 property addressing & keyframe fixes verified on AE 2027 `27.0x78`) · macOS code paths written but **not yet verified on hardware** · MIT
+**Current source**　This guide covers `main`. The version number is still 0.3.2. See the [changelog](CHANGELOG.md) for setup and diagnostic changes made after the v0.3.2 tag.
 
-📖 **使用指南（中文）：[docs/GUIDE.zh-CN.md](docs/GUIDE.zh-CN.md)**
+Tests on Windows 11 with AE 2027 (`27.0x78`) covered property lookup, keyframes, the panel’s permission indicator and contact sheets. AE 2024 (`24.2.1`) has been used in a project. The macOS scripts still need testing on hardware.
+
+[Chinese user guide](docs/GUIDE.zh-CN.md) · [AI-assisted setup and updates in Chinese](docs/AGENT-SETUP.md) · [Property paths](docs/PROPERTY-PATHS.md) · [MIT license](LICENSE)
 
 ---
 
-0.3.2 consolidates queue/keyframe/render fixes, contract tests and Skill alignment, replaces property path resolution independently, and corrects licensing. No creative tools were added. See [CHANGELOG](CHANGELOG.md) and [property addressing](docs/PROPERTY-PATHS.md). Post-release checks verified the offline suite and ran an isolated headless AE 2027 (`27.0x78`) probe covering property addressing and keyframe fixes.
+## Features
 
-## Why another AE MCP?
-
-| | |
+| Feature | Purpose |
 |---|---|
-| **Visual closed loop** | `ae_render_visual`: single frames, multi-time **contact sheets**, 1:1 crops, pixel sampling, **onion skin**, alpha view, **reference compare / diff**, H.264 previews via frames or `aerender`. The agent checks its own work. |
+| **Visual closed loop** | `ae_render_visual`: single frames, multi-time **contact sheets**, 1:1 crops, pixel sampling, **onion skin**, alpha view, **reference compare / diff**, H.264 previews via frames or `aerender`. Clients with image access can review the results. |
 | **Music & sound** | `ae_audio`: multi-band beat / BPM detection → markers, sparse audio-envelope keyframes, SRT/LRC subtitle import. |
 | **Your asset library** | `ae_assets`: indexes Motion Bro `pack.json`, AEViewer packs and local folders (`.aep/.ffx/.wav/.mp4`), preview strips, one-call import. `ae_preset` searches user + built-in `.ffx`. |
-| **Production-grade safety** | 4-second OS-level modal-dialog watchdog, non-hijacking `.aep` snapshots, single-undo batches, token-protected loopback bridge, coexists with other AE extensions. |
-| **Third-party plugins** | Render-tree scan before GUI renders; plugins known to hang the GUI (default: Red Giant Universe) are refused or routed to `aerender` automatically. Deep Glow, BCC, Sapphire, Trapcode work normally. |
+| **Project safeguards** | OS-level modal-dialog detection, non-hijacking `.aep` snapshots, single-undo batches, token-protected loopback bridge, coexists with other AE extensions. |
+| **Third-party plugins** | Scans compositions and nested precomps for active effects on the hazard list before routing previews to `aerender`. |
 | **Agent craft knowledge** | `skills/ae-mcp-studio/`: a progressive-disclosure skill (hybrid 3D precomps, ES3 / AE 2027 gotchas, field notes) with a *propose-on-correction* loop so studio know-how accumulates. |
-| **Compact tool surface** | 26 domain tools with `action` enums instead of 100+ tiny tools — less context, fewer wrong calls. |
+| **Tool organization** | 26 tools grouped by task and object. Most tools use `action` to select an operation. |
 
 ## Tools (26)
 
@@ -39,28 +39,31 @@ Highlights: Cubic-Bezier → AE speed/influence easing, all three text selectors
 
 ## Architecture
 
-```
-AI client ⇄ MCP (stdio | Streamable HTTP) ⇄ Node server ⇄ HTTP + token (127.0.0.1) ⇄ CEP panel ⇄ ExtendScript (strict ES3 modules)
-                                   └─ sharp · ffmpeg · fft · aerender · OS dialog watchdog
-```
+The AI client connects to a local Node server over stdio or Streamable HTTP. The server sends requests to the CEP panel over a token-protected loopback connection. The panel runs ExtendScript modules inside AE. The Node server also handles media processing, background renders and dialog detection.
 
 ## Quick start
 
-> **New to CLI / coding?** Open [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md) (Chinese) to copy a single setup or update prompt for your local AI agent (DeepSeek Harness, Antigravity, Cursor, Codex, Claude Code, etc.).
+> For AI-assisted setup, copy the prompt for your platform from the [Chinese setup guide](docs/AGENT-SETUP.md). The assistant needs access to your local terminal and support for local MCP servers.
 
-**Requirements:** Node.js 18+ (tested 24), After Effects 2025+, `ffmpeg` on PATH (optional: audio analysis + MP4 previews). **Important in AE:** enable *Preferences → Scripting & Expressions → Allow Scripts to Write Files and Access Network*.
+**Manual setup** requires Git, Node.js 20.9.0 or later (22 or 24 recommended), npm and After Effects (2025 or newer recommended). In AE, enable **Preferences → Scripting & Expressions → Allow Scripts to Write Files and Access Network**.
 
-```powershell
+You can render native shapes as single frames and contact sheets in the AE interface without FFmpeg. Audio decoding, MP4 previews and frame extraction via `aerender` require FFmpeg.
+
+Clone the current source and enter the repository directory.
+
+```bash
 git clone https://github.com/panlus/ae-mcp-studio.git
 cd ae-mcp-studio
-powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1   # macOS: bash ./scripts/install.sh
 ```
 
-The installer checks your environment, installs dependencies if needed, enables CEP `PlayerDebugMode` (the panel is unsigned), links `cep/` into the CEP extensions folder, and links the craft skill into `~/.agents/skills/`. The panel uses the native AE CEP runtime directly and no longer requires downloading Adobe `CSInterface.js`. Restart AE and open **Window → Extensions → AE MCP Studio** — the panel starts the bridge, supports live EN / 中文 switching, and highlights missing AE scripting permissions.
+| Platform | Install | Update later |
+| --- | --- | --- |
+| Windows PowerShell | `powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1` | `powershell -ExecutionPolicy Bypass -File .\scripts\update.ps1` |
+| macOS Terminal | `bash ./scripts/install.sh` | `bash ./scripts/update.sh` |
 
-To update later, run `scripts/update.ps1` (macOS: `bash ./scripts/update.sh`).
+The script installs dependencies as needed, enables CEP `PlayerDebugMode` and links the CEP panel and agent craft guide. Keep the installation directory in place. The current source uses AE’s native CEP runtime directly, so you can skip the `CSInterface.js` download. Restart AE, open **Window → Extensions → AE MCP Studio** and keep the panel open.
 
-Add the server to your MCP client:
+The script prints sample MCP settings. In stdio mode, the client starts the server on demand. For JSON clients that use `mcpServers`, replace the example path with the actual absolute path and merge `ae-studio` into the existing server list.
 
 ```json
 {
@@ -73,17 +76,19 @@ Add the server to your MCP client:
 }
 ```
 
-Streamable HTTP instead: `npm run start:http` → `http://127.0.0.1:47930/mcp`.
+To use Streamable HTTP, run `npm run start:http` and connect to `http://127.0.0.1:47930/mcp`.
 
-Then ask your agent: *"Check `ae_status`, build a 10-second kinetic title in the active comp and show me a contact sheet."*
+**First test**　Fully quit and reopen the AI client. With a composition open in AE and the panel showing **READY**, send this prompt.
+
+> Call `ae_status` and report the active composition’s name, resolution, duration and layer count. Then create a separate five-second composition. Move a circle from left to right with two native Bezier position keyframes at 0 and 4 seconds, easing into and out of the motion. Use `ae_render_visual` to export a contact sheet at 0, 2 and 4 seconds. Give me the image path. Leave the original composition unchanged and keep the project unsaved.
 
 ## Third-party plugins
 
-Some plugins can dead-lock After Effects when they are added or rendered inside the GUI from a script. On the reference machine this was **Red Giant Universe** (its licensing service connection fails), while Deep Glow 2, BCC, Sapphire and Trapcode were fine. The tool therefore:
+On the reference machine, adding or rendering Red Giant Universe sometimes left AE unresponsive. Deep Glow 2, BCC, Sapphire and Trapcode worked in that environment. By default, the tool handles plug-ins as follows.
 
-- refuses to add hazard effects in the GUI (`GUI_HAZARD_EFFECT`, override with `allowHazard: true`),
-- blocks GUI renders that contain them and lets `ae_render_visual` render those comps with **aerender** instead (save the project first),
-- renders other third-party effects in the GUI with dialog suppression lifted.
+- `ae_effect add` refuses listed effects (`GUI_HAZARD_EFFECT`, override with `allowHazard: true`).
+- When `ae_render_visual` detects an active listed effect, it uses `aerender` and FFmpeg for frame extraction. Save the latest project changes to disk first.
+- Other third-party effects can display dialogs while being added or rendered in the AE interface.
 
 Configure the hazard list per user in `%APPDATA%\ae-mcp-studio\config.json` (macOS: `~/Library/Application Support/ae-mcp-studio/config.json`):
 
@@ -91,32 +96,33 @@ Configure the hazard list per user in `%APPDATA%\ae-mcp-studio\config.json` (mac
 { "guiHazardPatterns": ["^Universe_", "^RG_UNI_", "^MX_UNI_", "^uni\\."] }
 ```
 
-`[]` disables the guard. Apply hazard plugins headlessly with the GUI closed: `AfterFX.com -noui -r your_pass.jsx` (Windows; `AfterFX.exe -noui -r` does nothing). See the guide for a full example.
+`[]` disables the guard. Apply hazard plugins headlessly with the GUI closed: `AfterFX.com -noui -r your_pass.jsx` (Windows). See the [Chinese guide](docs/GUIDE.zh-CN.md) for an example.
 
 ## Security
 
 - `ae_eval_jsx` executes arbitrary ExtendScript with your user rights — only connect agents you trust.
 - The CEP bridge listens on `127.0.0.1` only and requires a random per-session token written to `%TEMP%/ae-mcp-studio-bridge.json`.
-- The Streamable HTTP transport binds to `127.0.0.1` by default; do not expose it on a network interface.
+- The Streamable HTTP transport binds to `127.0.0.1` by default. Do not expose it on a network interface.
 
 ## Development
 
 ```bash
-npm test                     # unit + MCP handshake + strict-ES3 lint of every .jsx
+npm test                     # unit + MCP handshake + JSX lexical checks
 node scripts/aerender-frames-smoke.mjs <project.aep> <comp> 0 0.5   # aerender frame path, no AE GUI needed
 ```
 
-JSX changes hot-reload from the panel (**Reload JSX**) or via `ae_project(action="reload_jsx")`; server changes need an MCP client restart. Roadmap and pitfalls log (Chinese): [docs/ROADMAP.md](docs/ROADMAP.md).
+JSX changes hot-reload from the panel (**Reload JSX**) or via `ae_project(action="reload_jsx")`. Server changes need an MCP client restart. Architecture and release history (Chinese): [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Acknowledgements
 
 Created by Panlus Jing with AI pair-programming. Architecture and agent-workflow design were informed by studying the open-source MCP and After Effects automation community, including [Dakkshin/after-effects-mcp](https://github.com/Dakkshin/after-effects-mcp), [kumoproductions/mcp-aftereffects](https://github.com/kumoproductions/mcp-aftereffects), [Engine-Room-Games/after-effects-mcp](https://github.com/Engine-Room-Games/after-effects-mcp), and [figma/mcp-server-guide](https://github.com/figma/mcp-server-guide).
 
 ### Third-party notices
+
 - The CEP panel calls the native Adobe CEP runtime (`window.__adobe_cep__`) directly and does not bundle or require downloading Adobe `CSInterface.js` (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 - [`cep/jsx/vendor/json2.js`](cep/jsx/vendor/json2.js) — Douglas Crockford (Public Domain).
 - Core Node dependencies: `@modelcontextprotocol/sdk`, `zod`, `sharp`, `fft.js`, `music-tempo`, `srt-parser-2`.
 
 ## License
 
-[MIT](LICENSE) © 2026 Panlus Jing for project-owned code; [third-party terms](THIRD_PARTY_NOTICES.md) remain separate.
+[MIT](LICENSE) © 2026 Panlus Jing for project-owned code. [Third-party terms](THIRD_PARTY_NOTICES.md) remain separate.
