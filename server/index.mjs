@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import http from "node:http";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -160,8 +162,14 @@ async function startHttp(host, port) {
   });
 }
 
-const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/").replace(/^([A-Za-z]:)/, (m) => m));
-if (isMain || process.argv[1]?.endsWith("index.mjs")) {
+// A client may import us from its own index.mjs. Never attach to its stdio.
+function isEntry() {
+  if (typeof import.meta.main === "boolean") return import.meta.main;
+  if (!process.argv[1]) return false;
+  try { return fs.realpathSync.native(process.argv[1]) === fs.realpathSync.native(fileURLToPath(import.meta.url)); }
+  catch { return false; }
+}
+if (isEntry()) {
   const opts = parseCliArgs(process.argv.slice(2));
   if (opts.http) {
     startHttp(opts.host, opts.port).catch((err) => {

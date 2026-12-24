@@ -1,3 +1,4 @@
+import data from "../../cep/user-data.cjs";
 import { z } from "zod";
 import { findFfmpeg } from "../../platform/index.mjs";
 import {
@@ -52,11 +53,11 @@ export function registerAssetsTool(server, bridge) {
           const roots = await removeAssetRoot(args.rootPath);
           return { action: "remove", roots };
         }
-        return { action: "list", roots: await getAssetRoots() };
+        return data.withWarning({ action: "list", roots: await getAssetRoots() });
       }
 
       if (args.action === "index") {
-        return await indexAssetRoots();
+        return data.withWarning(await indexAssetRoots());
       }
 
       if (args.action === "search") {

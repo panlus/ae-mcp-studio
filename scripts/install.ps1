@@ -25,15 +25,11 @@ Write-Output ""
 Write-Output "0. Checking environment..."
 $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
 if (-not $nodeCmd) {
-  throw "Node.js 18+ is required but 'node' was not found in PATH. Install Node.js LTS from https://nodejs.org/ and re-run."
+  throw "Node.js 20.9.0+ is required but 'node' was not found in PATH. Install Node.js LTS from https://nodejs.org/ and re-run."
 }
 $nodeVerRaw = (& node -v).Trim()
-$nodeMajor = 0
-if ($nodeVerRaw -match '^v(\d+)') {
-  $nodeMajor = [int]$Matches[1]
-}
-if ($nodeMajor -lt 18) {
-  throw "Node.js 18+ is required (found $nodeVerRaw). Please upgrade Node.js LTS and re-run."
+if ($nodeVerRaw -notmatch '^v(\d+\.\d+\.\d+)' -or [version]$Matches[1] -lt [version]'20.9.0') {
+  throw "Node.js 20.9.0+ is required (found $nodeVerRaw). Please upgrade Node.js LTS and re-run."
 }
 Write-Output "  [OK] Node.js $nodeVerRaw"
 

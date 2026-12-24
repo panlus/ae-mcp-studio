@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import sharp from "sharp";
+import sharp from "./sharp.mjs";
 
 const execFileAsync = promisify(execFile);
 

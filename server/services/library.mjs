@@ -1,28 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
+import data from "../../cep/user-data.cjs";
 import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const BUNDLED_DIR = path.join(REPO_ROOT, "library", "bundled");
-export const USER_LIB_DIR = path.join(REPO_ROOT, "library", "user");
-
-function sanitizeId(raw) {
-  const clean = String(raw || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  if (!clean) throw new Error("Snippet id cannot be empty");
-  return clean;
-}
-
 function readSnippetsFromDir(dir, source) {
   if (!fs.existsSync(dir)) return [];
-  const files = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !["asset-roots.json", "asset-index.json"].includes(f));
+  const files = fs.readdirSync(dir).filter((f) => /\.json$/i.test(f) && !["asset-roots.json", "asset-index.json"].includes(f.toLowerCase()));
   const out = [];
   for (const f of files) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+      const parsed = data.readSnippet(path.join(dir, f));
       if (parsed && parsed.id && parsed.code) {
         out.push({ ...parsed, source });
       }
@@ -35,10 +24,10 @@ function readSnippetsFromDir(dir, source) {
 
 export function listLibrary(
   { query = "", kind = "all", tag, source = "all" } = {},
-  { bundledDir = BUNDLED_DIR, userDir = USER_LIB_DIR } = {}
+  { bundledDir = BUNDLED_DIR, userDir } = {}
 ) {
   const bundled = source === "user" ? [] : readSnippetsFromDir(bundledDir, "bundled");
-  const user = source === "bundled" ? [] : readSnippetsFromDir(userDir, "user");
+  const user = source === "bundled" ? [] : readSnippetsFromDir(userDir || data.current().snippets, "user");
 
   /* User items with same id override bundled */
   const byId = new Map();
@@ -72,29 +61,28 @@ export function listLibrary(
   return { count: items.length, items };
 }
 
-export function getLibraryItem(id, { bundledDir = BUNDLED_DIR, userDir = USER_LIB_DIR } = {}) {
-  const safeId = sanitizeId(id);
+export function getLibraryItem(id, { bundledDir = BUNDLED_DIR, userDir = data.current().snippets } = {}) {
+  const safeId = data.snippetId(id);
   const userPath = path.join(userDir, `${safeId}.json`);
   if (fs.existsSync(userPath)) {
-    return { ...JSON.parse(fs.readFileSync(userPath, "utf8")), source: "user" };
+    return { ...data.readSnippet(userPath), source: "user" };
   }
   const bundledPath = path.join(bundledDir, `${safeId}.json`);
   if (fs.existsSync(bundledPath)) {
-    return { ...JSON.parse(fs.readFileSync(bundledPath, "utf8")), source: "bundled" };
+    return { ...data.readSnippet(bundledPath), source: "bundled" };
   }
   throw new Error(`Library snippet not found: ${id}`);
 }
 
 export function saveLibraryItem(
   { id, kind, name, description = "", tags = [], params = {}, code },
-  { userDir = USER_LIB_DIR } = {}
+  { userDir = data.current().snippets } = {}
 ) {
   if (!code || !String(code).trim()) throw new Error("saveLibraryItem requires non-empty code");
   if (!["expression", "jsx"].includes(kind)) {
     throw new Error("saveLibraryItem kind must be 'expression' or 'jsx'");
   }
-  const safeId = sanitizeId(id || name);
-  fs.mkdirSync(userDir, { recursive: true });
+  const safeId = data.snippetId(id === undefined ? name : id, id === undefined);
   const record = {
     id: safeId,
     kind,
@@ -105,18 +93,17 @@ export function saveLibraryItem(
     code: String(code),
     updatedAt: new Date().toISOString()
   };
-  const outPath = path.join(userDir, `${safeId}.json`);
-  fs.writeFileSync(outPath, JSON.stringify(record, null, 2), "utf8");
+  const outPath = data.saveSnippet(userDir, record, id === undefined);
   return { ...record, source: "user", path: outPath };
 }
 
-export function removeLibraryItem(id, { userDir = USER_LIB_DIR } = {}) {
-  const safeId = sanitizeId(id);
+export function removeLibraryItem(id, { userDir = data.current().snippets } = {}) {
+  const safeId = data.snippetId(id);
   const userPath = path.join(userDir, `${safeId}.json`);
   if (!fs.existsSync(userPath)) {
     throw new Error(`User snippet not found (bundled snippets cannot be deleted): ${id}`);
   }
-  fs.unlinkSync(userPath);
+  data.removeSnippet(userDir, safeId);
   return { removed: safeId };
 }
 

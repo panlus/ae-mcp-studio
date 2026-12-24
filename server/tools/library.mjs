@@ -1,3 +1,4 @@
+import data from "../../cep/user-data.cjs";
 import { z } from "zod";
 import {
   getLibraryItem,
@@ -19,7 +20,7 @@ export function registerLibraryTool(server, bridge) {
         "Personal reusable Expression & ES3 ExtendScript snippet library (bundled MIT starters + user snippets). Supports parameter substitution ({{param}}) and promoting recent successful ae_eval_jsx executions into reusable templates. Actions: list, search, get, save, promote_recent, apply, remove.",
       inputSchema: {
         action: z.enum(["list", "search", "get", "save", "promote_recent", "apply", "remove"]),
-        id: z.string().optional().describe("Snippet ID (kebab-case)."),
+        id: z.string().optional().describe("Use the exact ID from list, including Chinese characters. Omit id on save to derive it from the name. asset-roots and asset-index are reserved."),
         kind: z.enum(["all", "expression", "jsx"]).optional(),
         query: z.string().optional(),
         tag: z.string().optional(),
@@ -38,12 +39,12 @@ export function registerLibraryTool(server, bridge) {
     },
     wrapHandler(async (args) => {
       if (args.action === "list" || args.action === "search") {
-        return listLibrary({
+        return data.withWarning(listLibrary({
           query: args.query || "",
           kind: args.kind || "all",
           tag: args.tag,
           source: args.source || "all"
-        });
+        }));
       }
 
       if (args.action === "get") {

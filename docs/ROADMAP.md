@@ -36,7 +36,9 @@ flowchart TD
 | `server/index.mjs`、`server/tools/` | MCP 传输方式、默认制作指令、工具注册及参数校验。 |
 | `server/bridge-client.mjs`、`platform/` | 发现面板、发送请求、检测弹窗和查找本地程序。Windows 使用系统窗口接口，macOS 使用 System Events。 |
 | `server/services/` | 图像处理、音频分析、预览编码、快照、素材与片段管理。 |
-| `library/bundled/`、`library/user/` | 内置片段和用户数据。用户目录还包含素材路径与索引，替换安装目录前应保留。 |
+| `library/bundled/`、`cep/user-data.cjs` | 内置片段随程序分发。面板与服务端共用[个人目录](GUIDE.zh-CN.md#16-个人片段与素材来源)，索引存放在缓存目录。 |
+| `cep/legacy.cjs`、`scripts/migrate-user-data.mjs` | 识别旧版面板，检查并导入旧版 `library/user/`。 |
+| `scripts/build-win-runtime.mjs`、`scripts/verify-win-runtime.mjs` | 构建与检测 Windows x64 独立运行验证包。 |
 | `skills/ae-mcp-studio/` | [制作手册](../skills/ae-mcp-studio/SKILL.md)与按需阅读的合成、脚本和插件经验。 |
 
 ### 宿主加载的 9 个模块
@@ -101,6 +103,10 @@ flowchart TD
 Red Giant Universe 曾在部分环境中导致界面挂起。默认名单可通过用户目录下 `ae-mcp-studio/config.json` 的 `guiHazardPatterns` 调整。后台抽帧默认对至多 3 帧逐帧发起渲染，更多帧按区间渲染再按解码帧序号提取。选择临时旁路时，工具在输出后尝试恢复效果开关，应检查恢复结果。
 
 ## 5. 版本沿革与验证范围
+
+**Windows x64 独立运行验证包**　维护者在 Windows x64 使用 Node.js 24 和 npm，运行 `npm run build:win-runtime -- "D:/builds/AE Studio 验证 01"`。选择新的输出目录。构建会按锁文件安装生产依赖，必要时下载 Node.js，并校验可执行文件和许可文件。可将 `AE_STUDIO_NODE_LICENSE` 指向本地缓存的对应版本 LICENSE，仍会校验 SHA-256。打包前验证 sharp 和 libvips 的实际加载位置、PNG 编解码、MCP 握手、工具与内置片段清单，并通过服务端实测临时个人片段读写和 SVG 文字预览。
+
+把 ZIP 解压到另一个包含中文和空格的目录，再按[使用指南](GUIDE.zh-CN.md#16-个人片段与素材来源)检查。自动检测可从包根目录运行 `.\runtime\node.exe --no-global-search-paths .\scripts\verify-win-runtime.mjs --json`，追加 `--ae` 可只读检查 AE。包内未提供客户端注册、面板安装、卸载或 FFmpeg。
 
 **工程保护修复的回归记录。** 2026-12-24，Windows 11、Node.js 24.16.0 下运行标准离线测试，共 100 项，97 项通过、3 项跳过、0 项失败。套件跳过 FFmpeg 实际解码、完整 ES3 解析和真实 AE 宿主验证。另用 Acorn 对 9 份 JSX 做 ES3 解析，并在 AE 2027（27.0x78）实测关键帧恢复、批处理、标记与快照，检查了贝塞尔位移动画的 6 帧预览。仓库 CI 目前使用 Windows 和 Node.js 22。
 

@@ -10,6 +10,17 @@ $CepTarget = Join-Path $env:APPDATA "Adobe\CEP\extensions\com.aemcp.studio"
 Write-Output "=== AE MCP Studio Windows Updater ==="
 Write-Output "Repo: $RepoRoot"
 
+Write-Output "0. Checking environment..."
+$nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+if (-not $nodeCmd) {
+  throw "Node.js 20.9.0+ is required but 'node' was not found in PATH. Install Node.js LTS from https://nodejs.org/ and re-run."
+}
+$nodeVerRaw = (& node -v).Trim()
+if ($nodeVerRaw -notmatch '^v(\d+\.\d+\.\d+)' -or [version]$Matches[1] -lt [version]'20.9.0') {
+  throw "Node.js 20.9.0+ is required (found $nodeVerRaw). Please upgrade Node.js LTS and re-run."
+}
+Write-Output "  [OK] Node.js $nodeVerRaw"
+
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
   throw "git is required for automatic updates. Install Git or re-run the setup flow."
 }

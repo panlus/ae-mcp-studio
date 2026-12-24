@@ -104,7 +104,7 @@
 请帮我更新 AE MCP Studio，并用简短的中文说明结果。
 
 1. 从当前 MCP 配置的 server/index.mjs 路径定位仓库。核对安装目录、Git 远程地址和当前分支。确认 Node.js 至少是 20.9.0（推荐 22 或 24）、npm 和 Git 可用。
-2. 如果使用 ZIP 或旧标签、缺少更新脚本、存在本地改动，先保留原目录和 library/user 内容，说明情况并给出适合当前安装方式的更新步骤。
+2. 如果使用 ZIP 或旧标签、缺少更新脚本、存在本地改动，先保留原目录和旧版 library/user 内容，说明情况并给出适合当前安装方式的更新步骤。新版使用个人目录保存片段和素材来源，切换目录前确认迁移结果。请勿对独立运行验证包执行 git pull 或 npm install。
 3. 在有更新脚本且工作树干净的 main 分支，按平台执行以下命令之一。
    - Windows 用 `powershell -ExecutionPolicy Bypass -File .\scripts\update.ps1`
    - macOS 用 `bash ./scripts/update.sh`

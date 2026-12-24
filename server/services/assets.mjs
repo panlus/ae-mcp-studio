@@ -3,16 +3,12 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import data from "../../cep/user-data.cjs";
 import { promisify } from "node:util";
 import { findAePresetDirs, findDefaultAssetRoots } from "../../platform/index.mjs";
 import { buildContactSheet } from "./visual.mjs";
 
 const execFileAsync = promisify(execFile);
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const USER_DIR = path.join(REPO_ROOT, "library", "user");
-const ROOTS_FILE = path.join(USER_DIR, "asset-roots.json");
-const INDEX_FILE = path.join(USER_DIR, "asset-index.json");
 
 const ASSET_EXTS = {
   ".aep": "aep",
@@ -38,8 +34,8 @@ const ASSET_EXTS = {
 const SKIP_DIRS = new Set(["(preview)", "(assets)", ".settings", "node_modules", ".git"]);
 const PREVIEW_EXTS = [".mp4", ".mov", ".gif", ".png", ".jpg", ".jpeg"];
 
-function ensureUserDir() {
-  fs.mkdirSync(USER_DIR, { recursive: true });
+function readRoots(rootsFile) {
+  return fs.existsSync(rootsFile) ? data.readRoots(rootsFile) : { added: [], removed: [] };
 }
 
 function makeAssetId(absPath) {
@@ -55,9 +51,9 @@ function readJsonSafe(filePath, fallback) {
   }
 }
 
-export async function getAssetRoots({ rootsFile = ROOTS_FILE } = {}) {
+export async function getAssetRoots({ rootsFile = data.current().roots } = {}) {
   const defaults = await findDefaultAssetRoots();
-  const saved = readJsonSafe(rootsFile, { added: [], removed: [] });
+  const saved = readRoots(rootsFile);
   const removedSet = new Set((saved.removed || []).map((p) => path.resolve(p).toLowerCase()));
   const byPath = new Map();
 
@@ -76,12 +72,11 @@ export async function getAssetRoots({ rootsFile = ROOTS_FILE } = {}) {
   return Array.from(byPath.values());
 }
 
-export async function addAssetRoot(dirPath, label, { rootsFile = ROOTS_FILE } = {}) {
+export async function addAssetRoot(dirPath, label, { rootsFile = data.current().roots } = {}) {
   if (!dirPath) throw new Error("addAssetRoot requires dirPath");
   const norm = path.resolve(dirPath);
   if (!fs.existsSync(norm)) throw new Error(`Asset root directory does not exist: ${norm}`);
-  ensureUserDir();
-  const saved = readJsonSafe(rootsFile, { added: [], removed: [] });
+  const saved = readRoots(rootsFile);
   saved.removed = (saved.removed || []).filter((p) => path.resolve(p).toLowerCase() !== norm.toLowerCase());
   const existing = (saved.added || []).find((u) => path.resolve(u.path).toLowerCase() === norm.toLowerCase());
   if (!existing) {
@@ -89,20 +84,19 @@ export async function addAssetRoot(dirPath, label, { rootsFile = ROOTS_FILE } = 
   } else if (label) {
     existing.label = label;
   }
-  fs.writeFileSync(rootsFile, JSON.stringify(saved, null, 2), "utf8");
+  data.writeRecord(rootsFile, saved);
   return await getAssetRoots({ rootsFile });
 }
 
-export async function removeAssetRoot(dirPath, { rootsFile = ROOTS_FILE } = {}) {
+export async function removeAssetRoot(dirPath, { rootsFile = data.current().roots } = {}) {
   if (!dirPath) throw new Error("removeAssetRoot requires dirPath");
   const norm = path.resolve(dirPath);
-  ensureUserDir();
-  const saved = readJsonSafe(rootsFile, { added: [], removed: [] });
+  const saved = readRoots(rootsFile);
   saved.added = (saved.added || []).filter((u) => path.resolve(u.path).toLowerCase() !== norm.toLowerCase());
   if (!saved.removed.some((p) => path.resolve(p).toLowerCase() === norm.toLowerCase())) {
     saved.removed.push(norm);
   }
-  fs.writeFileSync(rootsFile, JSON.stringify(saved, null, 2), "utf8");
+  data.writeRecord(rootsFile, saved);
   return await getAssetRoots({ rootsFile });
 }
 
@@ -238,8 +232,8 @@ function walkGenericFolder(rootDir, packName, maxDepth = 6) {
 
 export async function indexAssetRoots({
   roots,
-  rootsFile = ROOTS_FILE,
-  indexFile = INDEX_FILE,
+  rootsFile,
+  indexFile = data.paths().index,
   maxDepth = 6
 } = {}) {
   const activeRoots = roots || (await getAssetRoots({ rootsFile }));
@@ -329,8 +323,8 @@ export async function searchAssets({
   pack,
   limit = 25,
   autoIndex = true,
-  indexFile = INDEX_FILE,
-  rootsFile = ROOTS_FILE
+  indexFile = data.paths().index,
+  rootsFile
 } = {}) {
   let idx = readJsonSafe(indexFile, null);
   if (!idx && autoIndex) {
@@ -372,7 +366,7 @@ export async function searchAssets({
   };
 }
 
-export function findAssetByIdOrPath({ id, path: assetPath, indexFile = INDEX_FILE } = {}) {
+export function findAssetByIdOrPath({ id, path: assetPath, indexFile = data.paths().index } = {}) {
   if (assetPath) return { path: assetPath };
   if (!id) throw new Error("Requires asset 'id' or 'path'");
   const idx = readJsonSafe(indexFile, { items: [] });

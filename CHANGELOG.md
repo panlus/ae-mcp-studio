@@ -4,6 +4,12 @@
 
 The main branch still reports `0.3.2`. The changes below apply to source checkouts updated after the `v0.3.2` tag.
 
+### Windows x64 runtime and personal data · 2026-12-24
+
+- `npm run build:win-runtime` creates a Windows x64 test ZIP with Node.js, sharp and libvips. Source installations require Node.js 20.9.0 or later.
+- The CEP panel and MCP server share a per-user directory for snippets and asset folder settings. Imports preserve the original files. Repeat imports pick up new files without overwriting edits or restoring deleted snippets.
+- All six standalone checks passed in an offline Windows Sandbox with no Git, npm or Node.js on the path before extraction. A separate test on the host verified the connection to After Effects 2027 (27.0x78) through the existing CEP panel.
+
 ### Project safeguards · 2026-12-24
 
 - Keyframe, mask and audio envelope writes validate inputs first. If a write fails, the tool attempts to restore affected tracks and reports whether the original values and easing were verified. Replacing keys clears old interpolation, tangents and labels at matching times.

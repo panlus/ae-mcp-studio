@@ -37,13 +37,12 @@ echo ""
 
 echo "0. Checking environment..."
 if ! command -v node >/dev/null 2>&1; then
-  echo "Error: Node.js 18+ is required but 'node' was not found in PATH. Install Node.js LTS from https://nodejs.org/ and re-run." >&2
+  echo "Error: Node.js 20.9.0+ is required but 'node' was not found in PATH. Install Node.js LTS from https://nodejs.org/ and re-run." >&2
   exit 1
 fi
 NODE_VER="$(node -v)"
-NODE_MAJOR="$(echo "$NODE_VER" | sed -E 's/^v([0-9]+).*/\1/')"
-if [ -z "$NODE_MAJOR" ] || [ "$NODE_MAJOR" -lt 18 ]; then
-  echo "Error: Node.js 18+ is required (found $NODE_VER). Please upgrade Node.js LTS and re-run." >&2
+if ! node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 9) ? 0 : 1)'; then
+  echo "Error: Node.js 20.9.0+ is required (found $NODE_VER). Please upgrade Node.js LTS and re-run." >&2
   exit 1
 fi
 echo "  [OK] Node.js $NODE_VER"

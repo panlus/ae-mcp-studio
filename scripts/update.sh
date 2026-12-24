@@ -20,6 +20,18 @@ CEP_TARGET="$HOME/Library/Application Support/Adobe/CEP/extensions/com.aemcp.stu
 echo "=== AE MCP Studio macOS Updater ==="
 echo "Repo: $REPO_ROOT"
 
+echo "0. Checking environment..."
+if ! command -v node >/dev/null 2>&1; then
+  echo "Error: Node.js 20.9.0+ is required but 'node' was not found in PATH. Install Node.js LTS from https://nodejs.org/ and re-run." >&2
+  exit 1
+fi
+NODE_VER="$(node -v)"
+if ! node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 9) ? 0 : 1)'; then
+  echo "Error: Node.js 20.9.0+ is required (found $NODE_VER). Please upgrade Node.js LTS and re-run." >&2
+  exit 1
+fi
+echo "  [OK] Node.js $NODE_VER"
+
 if ! command -v git >/dev/null 2>&1; then
   echo "Error: git is required for automatic updates." >&2
   exit 1

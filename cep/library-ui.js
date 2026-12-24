@@ -9,16 +9,11 @@
   if (!panel) return;
   var t = typeof panel.t === "function" ? panel.t : function (k) { return k; };
 
-  function resolveLibraryDir() {
-    var up = path.resolve(panel.realExtRoot, "..", "library");
-    if (fs.existsSync(up)) return up;
-    return path.join(panel.realExtRoot, "library");
-  }
-
-  var LIB_DIR = resolveLibraryDir();
-  var BUNDLED_DIR = path.join(LIB_DIR, "bundled");
-  var USER_DIR = path.join(LIB_DIR, "user");
+  var data = require(path.join(panel.realExtRoot, "user-data.cjs"));
+  var BUNDLED_DIR = data.bundledDir(panel.realExtRoot);
   var SKIP_FILES = { "asset-roots.json": true, "asset-index.json": true };
+  var dirLabel = document.getElementById("snippetFolder");
+  if (dirLabel) dirLabel.title = data.paths().snippets;
 
   var allSnippets = [];
   var kindFilter = "all";
@@ -34,16 +29,6 @@
     return document.getElementById(id);
   }
 
-  function sanitizeId(raw) {
-    var s = String(raw || "")
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9\u4e00-\u9fa5._-]+/g, "-")
-      .replace(/^-+|-+$/g, "");
-    if (!s) s = "snippet-" + Date.now();
-    return s;
-  }
-
   function readDirSnippets(dir, source) {
     var out = [];
     if (!fs.existsSync(dir)) return out;
@@ -51,9 +36,9 @@
     try { files = fs.readdirSync(dir); } catch (_) { return out; }
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
-      if (!/\.json$/i.test(f) || SKIP_FILES[f]) continue;
+      if (!/\.json$/i.test(f) || SKIP_FILES[f.toLowerCase()]) continue;
       try {
-        var parsed = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+        var parsed = data.readSnippet(path.join(dir, f));
         if (parsed && parsed.id && typeof parsed.code === "string") {
           parsed.source = source;
           out.push(parsed);
@@ -64,9 +49,19 @@
   }
 
   function loadAllSnippets() {
+    var loaded = true;
     var bundled = readDirSnippets(BUNDLED_DIR, "bundled");
-    var user = readDirSnippets(USER_DIR, "user");
-    var map = {};
+    var user = [];
+    try {
+      var profile = data.current();
+      user = readDirSnippets(profile.snippets, "user");
+      if (profile.migrationWarning) {
+        if (dirLabel) dirLabel.title = profile.snippets + "\n" + profile.migrationWarning;
+        if (!hasLoadedLibOnce) panel.showToast(profile.migrationWarning, "warn");
+      }
+    }
+    catch (err) { loaded = false; panel.showToast(err.message, "err"); }
+    var map = Object.create(null);
     var i;
     for (i = 0; i < bundled.length; i++) map[bundled[i].id] = bundled[i];
     for (i = 0; i < user.length; i++) map[user[i].id] = user[i];
@@ -82,6 +77,7 @@
       return String(a.name || a.id).localeCompare(String(b.name || b.id));
     });
     allSnippets = list;
+    return loaded;
   }
 
   function renderCodeWithParams(item, valuesObj) {
@@ -314,13 +310,13 @@
   }
 
   function refreshLibrary(selectFirst) {
-    loadAllSnippets();
+    var loaded = loadAllSnippets();
     if (selectFirst && !selectedId && allSnippets.length > 0) {
       selectedId = allSnippets[0].id;
     }
     renderLibList();
     renderInspector();
-    panel.showToast(t("lib_toast", { n: allSnippets.length }), "info");
+    if (loaded) panel.showToast(t("lib_toast", { n: allSnippets.length }), "info");
   }
 
   function openCaptureForm(prefill) {
@@ -346,15 +342,15 @@
     }
   }
 
-  function saveSnippetRecord(record) {
-    fs.mkdirSync(USER_DIR, { recursive: true });
-    var outFile = path.join(USER_DIR, record.id + ".json");
-    fs.writeFileSync(outFile, JSON.stringify(record, null, 2), "utf8");
+  function saveSnippetRecord(record, createOnly) {
+    try { data.saveSnippet(data.current().snippets, record, createOnly); }
+    catch (err) { panel.showToast(err.message, "err"); return false; }
     loadAllSnippets();
     selectedId = record.id;
     captureMode = false;
     renderLibList();
     renderInspector();
+    return true;
   }
 
   /* ---------------- In Comp Tab ---------------- */
@@ -439,7 +435,7 @@
           openCaptureForm({
             name: it.layerName + " - " + it.propName,
             kind: "expression",
-            tags: sanitizeId(it.propName),
+            tags: it.propName,
             desc: "Captured from " + it.propDisplayPath,
             code: it.expression
           });
@@ -513,7 +509,7 @@
           openCaptureForm({
             name: first.layerName + " - " + first.propName,
             kind: "expression",
-            tags: sanitizeId(first.propName),
+            tags: first.propName,
             desc: "Captured from selected AE property",
             code: first.expression
           });
@@ -578,7 +574,7 @@
       if (hasPlaceholders) parsed = codeToSave;
       else if (Object.keys(item.params || {}).length === 0) parsed = { code: edited, params: {} };
 
-      saveSnippetRecord({
+      if (!saveSnippetRecord({
         id: newId,
         kind: item.kind,
         name: item.source === "user" ? item.name : (item.name + " (Custom)"),
@@ -587,16 +583,15 @@
         params: parsed.params,
         code: parsed.code,
         updatedAt: new Date().toISOString()
-      });
+      }, item.source !== "user")) return;
       panel.showToast(t("saved_user", { id: newId }), "ok");
     });
 
     $("btnInspDelete").addEventListener("click", function () {
       var item = findSnippetById(selectedId);
       if (!item || item.source !== "user") return;
-      var f = path.join(USER_DIR, item.id + ".json");
       try {
-        if (fs.existsSync(f)) fs.unlinkSync(f);
+        data.removeSnippet(data.current().snippets, item.id);
         selectedId = null;
         refreshLibrary(true);
         panel.showToast(t("deleted_user", { id: item.id }), "warn");
@@ -618,8 +613,10 @@
         .map(function (s) { return s.trim(); })
         .filter(Boolean);
       var parsed = extractParamsFromTemplate(codeRaw, {});
-      var slug = sanitizeId((kind === "jsx" ? "jsx-" : "expr-") + name);
-      saveSnippetRecord({
+      var slug;
+      try { slug = data.snippetId(name, true, kind === "jsx" ? "jsx-" : "expr-"); }
+      catch (err) { panel.showToast(err.message, "err"); return; }
+      if (!saveSnippetRecord({
         id: slug,
         kind: kind,
         name: name,
@@ -628,7 +625,7 @@
         params: parsed.params,
         code: parsed.code,
         updatedAt: new Date().toISOString()
-      });
+      }, true)) return;
       panel.showToast(t("saved_short", { id: slug }), "ok");
     });
 

@@ -112,6 +112,8 @@ npm test                     # 单元测试 + MCP 握手 + JSX 词法检查
 node scripts/aerender-frames-smoke.mjs <project.aep> <comp> 0 0.5   # 不开 AE 界面测试 aerender 出帧通路
 ```
 
+Windows x64 维护者可[构建独立运行验证包](docs/ROADMAP.md#5-版本沿革与验证范围)。解压后可检测服务、临时片段读写、文字预览和已打开的 AE 面板，无需系统安装 Node.js、npm 或 Git。正式安装和客户端配置仍依照上方的源码部署步骤。
+
 修改 JSX 后可在面板点击 **Reload JSX** 或调用 `ae_project(action="reload_jsx")` 热重载。修改服务端代码后需重启 MCP 客户端连接。架构与版本沿革（中文）：[docs/ROADMAP.md](docs/ROADMAP.md)。
 
 ## 致谢（Acknowledgements）

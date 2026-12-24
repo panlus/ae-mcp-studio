@@ -111,6 +111,8 @@ npm test                     # unit + MCP handshake + JSX lexical checks
 node scripts/aerender-frames-smoke.mjs <project.aep> <comp> 0 0.5   # aerender frame path, no AE GUI needed
 ```
 
+On Windows x64, maintainers can run `npm run build:win-runtime` to create a test ZIP in `tmp/windows-x64`. Extract it to check the bundled server, temporary snippet storage, SVG labels and an existing AE panel without a system Node.js, npm or Git installation. For panel installation and client configuration, follow the source setup instructions above.
+
 JSX changes hot-reload from the panel (**Reload JSX**) or via `ae_project(action="reload_jsx")`. Server changes need an MCP client restart. Architecture and release history (Chinese): [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Acknowledgements

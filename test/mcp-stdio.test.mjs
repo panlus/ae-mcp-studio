@@ -1,8 +1,10 @@
 import { permitNode, tempRoot } from "./support/isolation.mjs";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -65,4 +67,29 @@ test("MCP stdio server completes handshake, exposes v0.3.2 instructions and all 
   } finally {
     await client.close();
   }
+});
+
+test("a different index.mjs can import the factory without taking over stdin or stdout", async () => {
+  const folder = fs.mkdtempSync(path.join(tempRoot, "客户端 # "));
+  const wrapper = path.join(folder, "index.mjs");
+  const url = pathToFileURL(path.join(REPO_ROOT, "server", "index.mjs")).href;
+  fs.writeFileSync(wrapper, [
+    'const before = process.stdin.listenerCount("data");',
+    'const mod = await import(' + JSON.stringify(url) + ');',
+    'await new Promise(resolve => setImmediate(resolve));',
+    'if (typeof mod.createStudioMcpServer !== "function" || process.stdin.listenerCount("data") !== before) process.exitCode = 1;'
+  ].join("\n"));
+  permitNode([wrapper]);
+  const child = spawn(process.execPath, [wrapper], { cwd: folder, timeout: 15000, windowsHide: true });
+  let output = "", errors = "";
+  child.stdout.on("data", c => { output += c; });
+  child.stderr.on("data", c => { errors += c; });
+  child.stdin.end();
+  const exit = await new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", resolve);
+  });
+  assert.equal(exit, 0, errors);
+  assert.equal(output, "");
+  assert.doesNotMatch(errors, /stdio server ready/);
 });

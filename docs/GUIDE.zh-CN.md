@@ -25,7 +25,7 @@
 ### 1.1 准备环境
 
 - 安装 After Effects（推荐 2025 或更高版本），开启上方的脚本权限。
-- 准备 Git、npm 和 Node.js 20.9.0 或以上版本（推荐 22 或 24）。安装脚本只检查 Node.js 主版本是否达到 18，当前锁定的图像依赖 `sharp` 要求至少 20.9.0。
+- 从源码安装时，准备 Git、npm 和 Node.js 20.9.0 或以上版本（推荐 22 或 24）。安装脚本会检查 Node.js 版本。
 - 在 AE 界面中为原生图形输出单帧或联系表无需 FFmpeg。音频解码、MP4 预览和 `aerender` 后台抽帧需要 FFmpeg。需要时将 `ffmpeg` 加入 PATH，Windows 可用 `winget install Gyan.FFmpeg` 安装。
 
 ### 1.2 安装面板与服务
@@ -86,7 +86,20 @@ cd ae-mcp-studio
 | Windows PowerShell | `powershell -ExecutionPolicy Bypass -File .\scripts\update.ps1` | `powershell -ExecutionPolicy Bypass -File .\scripts\uninstall.ps1` |
 | macOS 终端 | `bash ./scripts/update.sh` | `bash ./scripts/uninstall.sh` |
 
-卸载脚本只移除 CEP 面板链接。客户端中的 `ae-studio` 配置、工艺手册链接、CEP 调试设置和安装目录均保留。若要删除源码，先备份 `library/user` 中的个人片段，再核对并移除仍指向该目录的配置和链接。
+卸载脚本只移除 CEP 面板链接。客户端中的 `ae-studio` 配置、工艺手册链接、CEP 调试设置和安装目录均保留。删除旧安装目录前，先核对个人片段和素材来源是否已迁移，并移除仍指向旧目录的配置和链接。
+
+### 1.6 个人片段与素材来源
+
+新版面板和服务端共用个人目录。原地更新后，首次打开片段库或读取素材来源时会从旧版 `library/user` 导入。原件会保留。遇到冲突或异常文件，导入会暂停，当前片段库与素材来源仍可用。按提示核对旧文件，解决后重新导入，或重启面板和服务。导入中途停止时可重试，已写入的相同内容将跳过。
+
+| 系统 | 个人目录，备份时保留 | 索引目录，可重建 |
+| --- | --- | --- |
+| Windows | `%APPDATA%\ae-mcp-studio` | `%LOCALAPPDATA%\ae-mcp-studio\cache` |
+| macOS | `~/Library/Application Support/ae-mcp-studio` | `~/Library/Caches/ae-mcp-studio` |
+
+个人目录下，`snippets` 存放片段，`settings/asset-roots.json` 保存素材来源，`imports` 按旧目录记录已导入的文件名。再次导入只补充新增文件，已导入文件的修改不会同步，已在新版删除的片段也不会恢复。素材文件保留在原位置。需要重建索引时，请让助手调用 `ae_assets` 的 `index` 操作。
+
+**Windows x64 验证包**　如已拿到验证 ZIP，完整解压后双击「01 检测独立运行」。待工具、内置片段、临时个人片段读写和文字预览均通过后，可在 AE 打开已有面板，再双击「02 检测 AE 连接」。换目录升级时，可把旧版文件夹拖到「03 导入旧版数据」上，先检查识别结果，再按 Y 确认。若旧面板与服务端分开安装，两个目录都要检查。验证包不会安装面板或配置客户端。
 
 ---
 
