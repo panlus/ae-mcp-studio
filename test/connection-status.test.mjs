@@ -10,7 +10,7 @@ const project = { aeVersion: "27", projectAvailable: true, projectFile: null,
 function fixture() {
   let run;
   const state = {
-    health: { ok: true, plugin: "ae-mcp-studio", version: "0.3.2" },
+    health: { ok: true, plugin: "ae-mcp-studio", version: "0.4.0" },
     host: project, calls: 0, dialogs: []
   };
   registerStatusTool({

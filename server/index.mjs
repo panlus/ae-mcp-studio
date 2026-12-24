@@ -36,7 +36,7 @@ import { registerLibraryTool } from "./tools/library.mjs";
 import { registerPresetTool } from "./tools/preset.mjs";
 
 export const STUDIO_INSTRUCTIONS = [
-  "You are operating After Effects through AE MCP Studio (ae-mcp-studio v0.3.2).",
+  "You are operating After Effects through AE MCP Studio (ae-mcp-studio v0.4.0).",
   "1. Editability first. Prefer a few native temporal Bezier keys for transforms, opacity and effect animation. Keep velocity through passing keys. Use expressions for links, procedural motion and bounce. Honor explicit sampling or baking requests. For a visual adjustment, preserve the existing action unless asked to change it.",
   "2. Start editing with ae_status or ae_project(info) to confirm the project. After Save As, restore, reconnect or PROJECT_CHANGED/PROJECT_UNCONFIRMED, stop old edits. Read the project again, verify the intended file and re-identify comp/layers before starting new work. Never automatically replay old requests. After uncertain writes, inspect results first. Inspect properties and the effect stack before adding objects or guessing parameter values.",
   "3. Stateless stable addressing: always pass explicit 'comp' and '@id:<layerId>' across calls; never assume the user kept the active comp or layer indices unchanged.",
@@ -54,7 +54,7 @@ export function createStudioMcpServer(transportBridge = defaultBridge) {
   const mcp = new McpServer(
     {
       name: "ae-mcp-studio",
-      version: "0.3.2"
+      version: "0.4.0"
     },
     {
       instructions: STUDIO_INSTRUCTIONS

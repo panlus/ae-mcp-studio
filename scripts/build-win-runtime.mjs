@@ -44,7 +44,29 @@ function copy(rel) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.copyFileSync(input, file, fs.constants.COPYFILE_EXCL);
 }
-for (const name of ["package.json", "package-lock.json", "LICENSE", "THIRD_PARTY_NOTICES.md",
+copy("package.json");
+copy("package-lock.json");
+if (hash(process.execPath) === nodeSha) fs.copyFileSync(process.execPath, node);
+else fetchPinned("https://nodejs.org/dist/v" + version + "/win-x64/node.exe", node, nodeSha);
+fetchPinned("https://raw.githubusercontent.com/nodejs/node/v" + version + "/LICENSE",
+  path.join(app, "runtime/LICENSE"), licenseSha, process.env.AE_STUDIO_NODE_LICENSE);
+const lock = JSON.parse(fs.readFileSync(path.join(app, "package-lock.json")));
+if (lock.lockfileVersion !== 3 || !lock.packages?.[""]) throw Error("Expected npm lockfile v3");
+for (const [name, entry] of Object.entries(lock.packages)) {
+  if (!name) continue;
+  if (entry.link || !entry.resolved?.startsWith("https://registry.npmjs.org/") ||
+      !/^sha512-[A-Za-z0-9+/]{86}==$/.test(entry.integrity)) {
+    throw Error("Expected a locked npm tarball with SHA-512 integrity: " + name);
+  }
+}
+run(process.execPath, [process.env.npm_execpath, "ci", "--os=win32", "--cpu=x64", "--omit=dev", "--include=prod", "--include=optional",
+  "--ignore-scripts", "--no-bin-links", "--no-audit", "--no-fund"]);
+
+// The installer supplies its own source allowlist and verification step.
+if (process.argv[3] === "--dependencies-only") process.exit(0);
+
+for (const name of ["LICENSE", "THIRD_PARTY_NOTICES.md",
+  "third-party/Windows-x64.md", "third-party/LGPL-3.0.txt", "third-party/MPL-1.1.txt", "third-party/Native-notices.txt",
   "cep/index.html", "cep/panel.js", "cep/library-ui.js", "cep/user-data.cjs", "cep/legacy.cjs",
   "cep/connection.cjs", "cep/updates.cjs", "cep/studio-actions.js",
   "cep/CSXS/manifest.xml", "cep/jsx/vendor/json2.js", "scripts/verify-win-runtime.mjs",
@@ -62,22 +84,6 @@ copyMatching("server/tools", ".mjs", true);
 copyMatching("server/services", ".mjs", true);
 for (const [dir, ext] of Object.entries({ server: ".mjs", platform: ".mjs", "cep/jsx": ".jsx",
   "library/bundled": ".json", "skills/ae-mcp-studio/references": ".md" })) copyMatching(dir, ext);
-
-if (hash(process.execPath) === nodeSha) fs.copyFileSync(process.execPath, node);
-else fetchPinned("https://nodejs.org/dist/v" + version + "/win-x64/node.exe", node, nodeSha);
-fetchPinned("https://raw.githubusercontent.com/nodejs/node/v" + version + "/LICENSE",
-  path.join(app, "runtime/LICENSE"), licenseSha, process.env.AE_STUDIO_NODE_LICENSE);
-const lock = JSON.parse(fs.readFileSync(path.join(app, "package-lock.json")));
-if (lock.lockfileVersion !== 3 || !lock.packages?.[""]) throw Error("Expected npm lockfile v3");
-for (const [name, entry] of Object.entries(lock.packages)) {
-  if (!name) continue;
-  if (entry.link || !entry.resolved?.startsWith("https://registry.npmjs.org/") ||
-      !/^sha512-[A-Za-z0-9+/]{86}==$/.test(entry.integrity)) {
-    throw Error("Expected a locked npm tarball with SHA-512 integrity: " + name);
-  }
-}
-run(process.execPath, [process.env.npm_execpath, "ci", "--os=win32", "--cpu=x64", "--omit=dev", "--include=prod", "--include=optional",
-  "--ignore-scripts", "--no-bin-links", "--no-audit", "--no-fund"]);
 
 function launcher(name, command, setup = []) {
   const lines = [

@@ -8,7 +8,7 @@
   var path = require("path");
   var crypto = require("crypto");
 
-  var VERSION = "0.3.2";
+  var VERSION = "0.4.0";
   var PLUGIN_ID = "ae-mcp-studio";
   var PORTS = [47921, 47922, 47923, 47924, 47925];
   var BRIDGE_FILE = path.join(os.tmpdir(), "ae-mcp-studio-bridge.json");

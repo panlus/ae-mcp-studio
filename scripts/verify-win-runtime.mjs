@@ -86,7 +86,9 @@ async function checkServer(env, cwd, { sharp, png }) {
   try {
     await client.connect(transport, opts);
     result.server = client.getServerVersion();
-    check(result.server?.name === "ae-mcp-studio" && result.server.version,
+    const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
+    check(result.server?.name === "ae-mcp-studio" && result.server.version === version &&
+      client.getInstructions()?.includes("ae-mcp-studio v" + version + ")"),
       tr("握手返回的服务身份不匹配", "Unexpected MCP server identity"));
     const { tools } = await client.listTools({}, opts);
     const names = new Set(tools.map(tool => tool.name));

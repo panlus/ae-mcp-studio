@@ -1,5 +1,5 @@
 {
-  "version": "0.3.2",
+  "version": "0.4.0",
   "layer": "SDK schema + production JSX registration in VM; not AE capability certification",
   "tools": [
     {

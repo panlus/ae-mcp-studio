@@ -38,17 +38,18 @@ function fixture() {
       return structuredClone(db);
     }
   };
-  function payload(id,version="0.3.2"){
+  function payload(id,version="0.4.0"){
     const folder=path.join(home,id);
     const files={};
     for(const rel of ["runtime/node.exe","server/index.mjs","scripts/installer/maintain.cjs","cep/index.html",
        "cep/connection.cjs","cep/updates.cjs","cep/studio-actions.js",
-       "skills/ae-mcp-studio/SKILL.md","node_modules/sharp/lib/test.dll","node_modules/sharp/lib/test.node"]){
+       "skills/ae-mcp-studio/SKILL.md","third-party/NOTICE.txt","third-party/lib/README.md",
+       "node_modules/sharp/lib/test.dll","node_modules/sharp/lib/test.node"]){
       put(path.join(folder,rel),rel+id);
       files[rel]=createHash("sha256").update(rel+id).digest("hex");
     }
     put(path.join(folder,"install-manifest.json"),JSON.stringify({
-      product:"ae-mcp-studio:internal:win-x64",version,buildId:id,files
+      product:"ae-mcp-studio:win-x64",version,buildId:id,files
     }));
     return folder;
   }
@@ -80,6 +81,19 @@ test("per-user install, detect, repeat repair, same-version upgrade and owned un
   assert.ok(!fs.existsSync(links[0].file) && !fs.existsSync(dll));
   assert.equal(get(data),"user");
   assert.equal(get(config),"retain");
+});
+test("release installer rejects internal packages and non-text files under third-party before changing the machine",()=>{
+  const {root,payload,client,db}=fixture();
+  const src=payload("bad");
+  const file=path.join(src,"install-manifest.json");
+  const manifest=JSON.parse(get(file));
+  put(file,JSON.stringify({...manifest,product:"ae-mcp-studio:internal:win-x64"}));
+  assert.throws(()=>client.install(src),/归属/);
+  manifest.files["third-party/NOTICE.txt.exe"]=manifest.files["third-party/NOTICE.txt"];
+  put(file,JSON.stringify(manifest));
+  assert.throws(()=>client.install(src),/清单路径无效/);
+  assert.equal(fs.existsSync(root),false);
+  assert.deepEqual(db,first);
 });
 test("Windows blocks removal and replacement of this running Node before any changes",
   {skip:process.platform!=="win32",timeout:60000}, async()=>{
@@ -498,7 +512,7 @@ test("English maintenance mode emits English diagnostics across directory checks
 test("cross-language repair cleans only verified old-language shortcuts owned by this install", () => {
   const { home, root, payload } = fixture();
   const programsDir = path.join(home, "StartMenuPrograms");
-  const groupDir = path.join(programsDir, "AE MCP Studio Internal");
+  const groupDir = path.join(programsDir, "AE MCP Studio");
   fs.mkdirSync(groupDir, { recursive: true });
 
   const zhCheck = path.join(groupDir, "检测安装.lnk");
@@ -540,7 +554,7 @@ test("cross-language repair cleans only verified old-language shortcuts owned by
 
   // Symlinked Start Menu folder is never touched.
   const linkedPrograms = path.join(home, "LinkedPrograms");
-  junction(groupDir, path.join(linkedPrograms, "AE MCP Studio Internal"));
+  junction(groupDir, path.join(linkedPrograms, "AE MCP Studio"));
   const removedLinked = maintenance.cleanStaleShortcuts(root, "zh", {
     programsDir: linkedPrograms,
     inspectShortcuts: () => { throw new Error("must not inspect symlinked group"); }
@@ -552,7 +566,7 @@ test("cross-language repair cleans only verified old-language shortcuts owned by
 test("manager commit invokes shortcut cleanup with active language and keeps rollback untouched", () => {
   const { home, root, sys, payload } = fixture();
   const programsDir = path.join(home, "StartMenuCommit");
-  const groupDir = path.join(programsDir, "AE MCP Studio Internal");
+  const groupDir = path.join(programsDir, "AE MCP Studio");
   fs.mkdirSync(groupDir, { recursive: true });
   const zhCheck = path.join(groupDir, "检测安装.lnk");
   const zhMigrate = path.join(groupDir, "导入旧版数据.lnk");

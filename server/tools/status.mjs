@@ -4,7 +4,7 @@ import { z } from "zod";
 import { detectAeDialogs, findAerender, findFfmpeg } from "../../platform/index.mjs";
 import { wrapHandler } from "./util.mjs";
 
-const SERVER_VERSION = installedVersion() || "0.3.2";
+const SERVER_VERSION = installedVersion() || "0.4.0";
 
 function installedVersion() {
   try { return JSON.parse(fs.readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version; }

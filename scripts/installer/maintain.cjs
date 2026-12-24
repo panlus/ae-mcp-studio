@@ -6,7 +6,7 @@ const { randomUUID, createHash } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const { isDeepStrictEqual } = require("node:util");
 
-const product = "ae-mcp-studio:internal:win-x64";
+const product = "ae-mcp-studio:win-x64";
 const manifestName = "install-manifest.json";
 const stateName = ".aemcp-state.json";
 const pendingName = ".aemcp-pending.json";
@@ -49,7 +49,7 @@ function guardParents(dir, volume, en = false) {
 function checkRel(rel, en = false) {
   requireOk(rel && !rel.includes("\\") && !rel.includes(":") &&
     rel.split("/").every(p => p && !/[. ]$/.test(p) && !/^\.git$/i.test(p)) &&
-    /^(?:cep|server|runtime|platform|scripts|skills|node_modules|library\/bundled)\/|^(?:package(?:-lock)?\.json|LICENSE|THIRD_PARTY_NOTICES\.md|install-manifest\.json|检测安装\.cmd|导入旧版数据\.cmd)$/.test(rel),
+    /^(?:cep|server|runtime|platform|scripts|skills|node_modules|library\/bundled)\/|^(?:third-party\/.+\.(?:txt|md)|package(?:-lock)?\.json|LICENSE|THIRD_PARTY_NOTICES\.md|install-manifest\.json|检测安装\.cmd|导入旧版数据\.cmd)$/.test(rel),
     msg(en, "清单路径无效：" + rel, "Invalid manifest path: " + rel));
 }
 function inventory(root, files, options = {}) {
@@ -165,7 +165,7 @@ $result | ConvertTo-Json -Compress -Depth 4
 `;
 // CSXS 10 is the manifest minimum. Only revisit higher legacy keys on restore.
 const debugKeys = ["10","11","12"];
-const startMenuGroup = "AE MCP Studio Internal";
+const startMenuGroup = "AE MCP Studio";
 const startMenuShortcuts = {
   zh: [
     { name: "检测安装.lnk", target: "检测安装.cmd" },
@@ -741,7 +741,7 @@ function detectSavedLang(dir) {
   } catch {}
   return "";
 }
-module.exports = { manager, inventory, registryScript, shortcutScript, cleanStaleShortcuts, inspectShortcuts, requiredCep, migrationInput, system };
+module.exports = { product, manager, inventory, registryScript, shortcutScript, cleanStaleShortcuts, inspectShortcuts, requiredCep, migrationInput, system };
 
 if (require.main === module) {
   const rawArgs = process.argv.slice(2);

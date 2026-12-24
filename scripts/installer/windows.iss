@@ -1,26 +1,27 @@
-﻿; Internal builds only. Inno owns the wizard and uninstall entry.
+﻿; Inno owns the wizard and uninstall entry.
 ; Program files are owned by the manifest, not a wildcard uninstall rule.
-#define ProductName "AE MCP Studio (Internal x64)"
-#define AppKey "AEMCPStudioInternalX64"
+#define ProductName "AE MCP Studio"
+#define AppKey "AEMCPStudioX64"
 [Setup]
 AppId={#AppKey}
 AppName={#ProductName}
-AppVerName=AE MCP Studio {#Version} · {#BuildId}
+AppVerName={#ProductName} {#Version}
+AppPublisher=Panlus
 AppVersion={#Version}
 VersionInfoVersion={#Version}.0
-VersionInfoDescription=AE MCP Studio Windows x64 - Internal verification {#BuildId}
-UninstallDisplayName=AE MCP Studio {#Version} · {#BuildId} (Internal)
+VersionInfoDescription={#ProductName} {#Version} (Windows x64)
+UninstallDisplayName={#ProductName} {#Version} (x64)
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64os
 ArchitecturesInstallIn64BitMode=x64os
-DefaultDirName={localappdata}\Programs\AE MCP Studio Internal
+DefaultDirName={localappdata}\Programs\AE MCP Studio
 DisableDirPage=no
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
 UsePreviousTasks=no
 ShowLanguageDialog=yes
 WizardStyle=modern
-SetupMutex=AEMCPStudioInternalX64Setup
+SetupMutex=AEMCPStudioX64Setup
 Compression=lzma2/fast
 SolidCompression=yes
 CloseApplications=no
@@ -46,27 +47,29 @@ WelcomeFontName=Microsoft YaHei UI
 WelcomeFontSize=14
 
 [Messages]
-zh.SetupWindowTitle=AE MCP Studio {#Version} · 内部验证
-en.SetupWindowTitle=AE MCP Studio {#Version} · Internal Build
-zh.WelcomeLabel1=AE MCP Studio {#Version}%nWindows x64 · 内部验证
-en.WelcomeLabel1=AE MCP Studio {#Version}%nWindows x64 · Internal Build
-zh.WelcomeLabel2=构建 {#BuildId}，仅供本地测试。%n%n首次安装请选择独立空目录。重新运行可检测并修复文件，或升级已有内部版。安装前请手动关闭正在使用本程序的 After Effects 和 AI 客户端。%n%n将启用当前用户的 CEP 调试设置，并建立面板与技能链接。内置独立 Node.js 运行时，无需系统安装 Node.js、Git 或 AI 客户端，不会自动改写客户端配置。
-en.WelcomeLabel2=Build {#BuildId}, for local verification only.%n%nChoose an empty folder for a first install. Re-run this installer to verify and repair files, or to upgrade an existing internal build. Quit After Effects and any AI client using AE MCP Studio before continuing.%n%nThis setup enables per-user CEP debug mode and links the panel and craft skill. Node.js is bundled; system Node.js, Git, or an AI client is not required, and client configs are untouched.
+zh.SetupWindowTitle=AE MCP Studio {#Version}
+en.SetupWindowTitle=AE MCP Studio {#Version}
+zh.WelcomeLabel1=AE MCP Studio {#Version}%nWindows x64
+en.WelcomeLabel1=AE MCP Studio {#Version}%nWindows x64
+zh.WelcomeLabel2=开始前，请保存工程并退出 After Effects 和正在使用 AE MCP Studio 的 AI 客户端。%n%n首次安装请选择空目录。以后可在同一目录修复或升级。%n%n安装程序会为当前用户启用 CEP 调试模式，链接面板和技能手册。程序已内置 Node.js，无需另装 Node.js 或 Git。安装后可复制接入指令配置 AI 客户端。
+en.WelcomeLabel2=Save your work and quit After Effects and any AI client using AE MCP Studio.%n%nChoose an empty folder for a first install. Use the same folder for repairs and upgrades.%n%nSetup enables CEP debug mode and links the panel and skill for your Windows account. Node.js is included. No Git installation is needed. After setup, copy the connection instructions to your AI client.
 en.SelectDirLabel3=Choose an installation folder. Do not select a source repository, an existing application folder, or a personal documents folder.
 en.SelectTasksLabel2=Select this option only when switching from an existing source setup. Your original links will be restored on uninstall.
-zh.FinishedHeadingLabel=AE MCP Studio · 内部验证
-en.FinishedHeadingLabel=AE MCP Studio · Internal Build
+zh.FinishedHeadingLabel=AE MCP Studio {#Version}
+en.FinishedHeadingLabel=AE MCP Studio {#Version}
 en.ButtonInstall=&Install or Repair
 
 [CustomMessages]
+zh.RemoveInternal=检测到 AE MCP Studio 内部测试版。请先在 Windows「设置 → 应用 → 已安装的应用」中卸载名称含 Internal 的版本，再重新运行此安装程序。
+en.RemoveInternal=An internal build of AE MCP Studio is installed. Open Windows Settings > Apps > Installed apps, uninstall the entry marked Internal, then run this installer again.
 zh.SwitchLinksTask=允许切换已识别的 AE MCP Studio 面板与技能链接（保留原目录，卸载时还原）
 en.SwitchLinksTask=Switch existing AE MCP Studio panel and skill links (keeps originals, restores on uninstall)
 zh.IconCheck=检测安装
 en.IconCheck=Verify Installation
 zh.IconMigrate=导入旧版数据
 en.IconMigrate=Import Legacy Data
-zh.SameDirRequired=请在原安装位置修复或升级。如需更换目录，请先卸载当前内部版：
-en.SameDirRequired=Repair or upgrade in the existing directory. To change locations, uninstall this internal build first:
+zh.SameDirRequired=请在原安装位置修复或升级。如需更换目录，请先卸载当前版本：
+en.SameDirRequired=Repair or upgrade in the existing directory. To change locations, uninstall the current version first:
 zh.PreparingCheck=正在核对程序、链接和运行环境，请稍候…
 en.PreparingCheck=Verifying program files, links, and bundled runtime, please wait...
 zh.ActionFailed=操作失败 (%1, %2)。请检查路径、权限及文件占用。
@@ -89,8 +92,8 @@ zh.CopyPromptBtn=复制 AI 接入指令
 en.CopyPromptBtn=Copy AI setup prompt
 zh.CopyJsonBtn=复制 MCP 配置 (JSON)
 en.CopyJsonBtn=Copy MCP config (JSON)
-zh.JsonScopeHint=说明：JSON 配置适用于采用 mcpServers 的客户端；其他格式请复制 AI 接入指令或按客户端要求合并。
-en.JsonScopeHint=Note: JSON config fits clients using mcpServers. For other formats, copy the AI setup prompt or merge manually.
+zh.JsonScopeHint=使用 mcpServers 的客户端可复制 JSON 配置。其他客户端请复制 AI 接入指令。
+en.JsonScopeHint=Use the JSON config for clients with mcpServers. For other clients, copy the AI setup prompt.
 zh.CopiedPromptFeedback=✓ 已复制 AI 接入指令到剪贴板。发给本地 AI 助手即可按当前客户端格式合并配置。
 en.CopiedPromptFeedback=✓ Copied AI setup prompt to clipboard. Paste it into your AI client to merge the configuration.
 zh.CopiedJsonFeedback=✓ 已复制 MCP 配置 (JSON)。适用于采用 mcpServers 的客户端；其他格式请按客户端要求合并。
@@ -107,8 +110,8 @@ Name: switchlinks; Description: "{cm:SwitchLinksTask}"; Flags: unchecked
 Source: "{#Stage}\*"; DestDir: "{tmp}\payload"; Flags: dontcopy recursesubdirs
 
 [Icons]
-Name: "{userprograms}\AE MCP Studio Internal\{cm:IconCheck}"; Filename: "{app}\检测安装.cmd"; WorkingDir: "{app}"
-Name: "{userprograms}\AE MCP Studio Internal\{cm:IconMigrate}"; Filename: "{app}\导入旧版数据.cmd"; WorkingDir: "{app}"
+Name: "{userprograms}\AE MCP Studio\{cm:IconCheck}"; Filename: "{app}\检测安装.cmd"; WorkingDir: "{app}"
+Name: "{userprograms}\AE MCP Studio\{cm:IconMigrate}"; Filename: "{app}\导入旧版数据.cmd"; WorkingDir: "{app}"
 
 [Code]
 var
@@ -133,6 +136,14 @@ function CloseClipboard: Boolean;
 function IsEn: Boolean;
 begin
   Result := ActiveLanguage = 'en';
+end;
+
+function InitializeSetup: Boolean;
+begin
+  { Both installers manage the same per-user CEP and skill links. }
+  Result := not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\AEMCPStudioInternalX64_is1');
+  if not Result then
+    SuppressibleMsgBox(CustomMessage('RemoveInternal'), mbError, MB_OK, IDOK);
 end;
 
 function ResolveUIFont: String;

@@ -101,7 +101,7 @@ test("ae_status diagnostics reports scripting permission off, version mismatch, 
     connected: true,
     bridgeError: null,
     health: { version: "0.3.1", jsxStatus: { loadErrors: [] } },
-    hostStatus: { studioVersion: "0.3.2", scriptingFileNetworkEnabled: false, loadErrors: [] },
+    hostStatus: { studioVersion: "0.4.0", scriptingFileNetworkEnabled: false, loadErrors: [] },
     dialogs: { dialogs: [] },
     envTools: { aerender: "C:/AE/aerender.exe", ffmpeg: null }
   });
@@ -115,8 +115,8 @@ test("ae_status diagnostics reports scripting permission off, version mismatch, 
   const ok = buildDiagnostics({
     connected: true,
     bridgeError: null,
-    health: { version: "0.3.2", jsxStatus: { loadErrors: [] } },
-    hostStatus: { aeVersion: "27", projectAvailable: true, projectFile: null, studioVersion: "0.3.2", scriptingFileNetworkEnabled: true, loadErrors: [] },
+    health: { version: "0.4.0", jsxStatus: { loadErrors: [] } },
+    hostStatus: { aeVersion: "27", projectAvailable: true, projectFile: null, studioVersion: "0.4.0", scriptingFileNetworkEnabled: true, loadErrors: [] },
     dialogs: { dialogs: [] },
     envTools: { aerender: "C:/AE/aerender.exe", ffmpeg: null }
   });

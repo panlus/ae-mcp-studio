@@ -7,7 +7,7 @@ function withoutDescriptions(value) {
 }
 export function contractSnapshot(tools, host) {
   return {
-    version: "0.3.2", layer: "SDK schema + production JSX registration in VM; not AE capability certification",
+    version: "0.4.0", layer: "SDK schema + production JSX registration in VM; not AE capability certification",
     tools: tools.map(tool => ({
       name: tool.name,
       actions: tool.inputSchema.properties?.action?.enum || [],

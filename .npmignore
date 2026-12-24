@@ -10,3 +10,4 @@ library/user/
 /test/.tmp/
 /NVIDIA Corporation/
 /cep/lib/CSInterface.js
+/dist/

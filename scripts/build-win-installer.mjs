@@ -1,10 +1,10 @@
-// Internal Windows x64 builds. Only the runtime and locked dependencies can come from a ZIP.
+// Windows x64 installer. Always stage a new runtime and the exact production lock.
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { requiredCep } from "./installer/maintain.cjs";
+import { product, requiredCep } from "./installer/maintain.cjs";
 
 const repo = fileURLToPath(new URL("../", import.meta.url));
 const system = path.join(process.env.SystemRoot || "C:\\Windows", "System32");
@@ -18,64 +18,43 @@ const run = (bin, args, opts = {}) => execFileSync(bin, args, {
   cwd: repo, windowsHide: true, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], ...opts
 });
 const sha = file => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-const bundleName = "AE-MCP-Studio-win-x64-check.zip";
-const cache = path.join(repo, "tmp/01B-3", bundleName);
-const pinned = "1535891c8d637714a6f281ca6e890810ec6dd5662bb765dc6bed5fc3f9337af8";
-const cached = fs.existsSync(cache);
-if (cached && sha(cache) !== pinned) throw Error("Unrecognized 01B-3 ZIP. Refusing to use it.");
 for (const rel of requiredCep) {
   if (!fs.lstatSync(path.join(repo,rel), {throwIfNoEntry:false})?.isFile())
     throw Error("Missing required CEP module: " + rel);
 }
 const version = JSON.parse(fs.readFileSync(path.join(repo, "package.json"))).version;
-if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error("Unexpected version");
-const base = path.join(repo, "tmp/02A-1");
-fs.mkdirSync(base, { recursive: true });
-const build = fs.mkdtempSync(path.join(base, "internal-"));
-const app = path.join(build, "payload");
-fs.mkdirSync(app);
-console.log("Internal validation only:", build);
-const env = { ...process.env, STAGE: app, COMPILER: compiler };
-for (const key of Object.keys(env)) if (/^NODE_(OPTIONS|PATH|V8_COVERAGE|COMPILE_CACHE)$/i.test(key)) delete env[key];
-// Never search tmp for arbitrary archives. On a clean clone only consume the result
-// of this invocation of the maintainer build (pinned Node and npm ci in a new tree).
-const fresh = path.join(build, "from-lock");
-const dependencySource = cached ? "verified-01B-3" : "npm-ci";
-console.log("Dependencies:", dependencySource);
-if (!cached) {
-  run(process.execPath, [path.join(repo, "scripts/build-win-runtime.mjs"), fresh], {env, stdio:"inherit"});
+const lock = JSON.parse(fs.readFileSync(path.join(repo, "package-lock.json")));
+if (lock.version !== version || lock.packages?.[""]?.version !== version) {
+  throw Error("Synchronize package.json and package-lock.json before building.");
 }
-const zip = cached ? cache : path.join(fresh, bundleName);
-const digest = cached ? pinned : sha(zip);
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error("Unexpected version");
+const base = path.join(repo, "tmp/windows-installer");
+fs.mkdirSync(base, { recursive: true });
+const build = fs.mkdtempSync(path.join(base, version + "-"));
+const app = path.join(build, "AE MCP Studio");
+console.log("Staging Windows x64:", build);
+const env = { ...process.env, COMPILER: compiler };
+for (const key of Object.keys(env)) if (/^NODE_(OPTIONS|PATH|V8_COVERAGE|COMPILE_CACHE)$/i.test(key)) delete env[key];
 run(ps, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", String.raw`
 $ErrorActionPreference='Stop'
 $env:PSModulePath="$PSHOME\Modules"
 $sig=Get-AuthenticodeSignature -LiteralPath $env:COMPILER
 if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'CN=(Pyrsys B\.V\.|Jordan Russell)(,|$)'){throw 'Verify official ISCC signature'}
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$z=[IO.Compression.ZipFile]::OpenRead($env:BUNDLE)
-try {
-  if ((Get-FileHash -LiteralPath $env:BUNDLE -Algorithm SHA256).Hash -ne $env:DIGEST) { throw 'ZIP changed' }
-  foreach($e in $z.Entries){
-    $n=$e.FullName.Replace('\','/')
-    if($n -notmatch '^AE MCP Studio/(node_modules/.+|runtime/(node\.exe|LICENSE)|package-lock\.json)$'){continue}
-    $rel=$Matches[1]
-    if($rel.Contains(':') -or $rel.Split('/') -contains '..'){throw 'Invalid archive path'}
-    $file=Join-Path $env:STAGE $rel
-    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
-    [IO.Compression.ZipFileExtensions]::ExtractToFile($e,$file,$false)
-  }
-} finally { $z.Dispose() }
-`], { env: { ...env, BUNDLE: zip, DIGEST: digest } });
+`], { env });
+// Build dependencies in the empty staging directory, never from a previous installer.
+run(process.execPath, [path.join(repo, "scripts/build-win-runtime.mjs"), build, "--dependencies-only"],
+  { env, stdio: "inherit" });
 const node = path.join(app, "runtime/node.exe");
 if (sha(node) !== "b3094d0b49f9ad602262a9921551737bb97637c05dd357a06ae98188d7290aa3" ||
     sha(path.join(app,"runtime/LICENSE")) !== "4573185d56580da2b890ba34a85a409257640f1c5632eade4300137266194d18" ||
+    sha(path.join(app, "package.json")) !== sha(path.join(repo, "package.json")) ||
     sha(path.join(app, "package-lock.json")) !== sha(path.join(repo, "package-lock.json"))) {
-  throw Error("Pinned runtime or dependency lock has changed. Revalidate the dependency bundle first.");
+  throw Error("Pinned runtime or dependency lock has changed. Rebuild from the correct sources.");
 }
 const git = (...args) => run("git.exe", args).trimEnd();
 const tracked = git("ls-files", "-z", "--", "server", "platform", "cep/jsx", "library/bundled", "skills/ae-mcp-studio").split("\0");
-const sources = ["package.json", "LICENSE", "THIRD_PARTY_NOTICES.md", "cep/index.html", "cep/panel.js",
+const sources = ["LICENSE", "THIRD_PARTY_NOTICES.md", "cep/index.html", "cep/panel.js",
+  "third-party/Windows-x64.md", "third-party/LGPL-3.0.txt", "third-party/MPL-1.1.txt", "third-party/Native-notices.txt",
   ...requiredCep,
   "cep/library-ui.js", "cep/legacy.cjs", "cep/user-data.cjs", "cep/CSXS/manifest.xml", "cep/jsx/vendor/json2.js",
   "scripts/migrate-user-data.mjs", "scripts/verify-win-runtime.mjs", "scripts/installer/maintain.cjs",
@@ -117,16 +96,16 @@ const wizard = path.join(repo, "scripts/installer/windows.iss");
 const wizardZh = path.join(repo, "scripts/installer/zh-CN.isl");
 const wizardDigest = () => createHash("sha256").update(sha(wizard)).update(sha(wizardZh)).digest("hex");
 const wizardHash = wizardDigest();
-const buildId = "02A-1-" + createHash("sha256").update(wizardHash).update(JSON.stringify(files)).digest("hex").slice(0,12);
-const manifest = { product: "ae-mcp-studio:internal:win-x64", version, buildId, files };
+const buildId = "win-x64-" + createHash("sha256").update(wizardHash).update(JSON.stringify(files)).digest("hex").slice(0,12);
+const manifest = { product, version, buildId, files };
 const catalogFile = path.join(app, "install-manifest.json");
 fs.writeFileSync(catalogFile, JSON.stringify(manifest), { flag:"wx" });
-const report = JSON.parse(run(node, ["--no-global-search-paths", path.join(app,"scripts/verify-win-runtime.mjs"), "--json"],
-  { env: { ...env, PATH: system + ";" + path.join(system,"WindowsPowerShell/v1.0") }, cwd: system }));
+const report = JSON.parse(run(node, ["--no-global-search-paths", path.join(app,"scripts/verify-win-runtime.mjs"), "--zh", "--json"],
+  { env: { ...env, PATH: system }, cwd: system }));
 if (!report.ok || report.checks.length !== 6) throw Error("Bundle verification failed");
 console.log(report.checks.join("\n"));
 for (const [rel,hash] of Object.entries(files)) if (sha(path.join(app,rel)) !== hash) throw Error("Staging changed: "+rel);
-for (const rel of sources) {
+for (const rel of ["package.json", "package-lock.json", ...sources]) {
   if (sha(path.join(repo,rel)) !== files[rel]) throw Error("Source changed during build: " + rel);
 }
 for (const f of fs.readdirSync(app, { recursive:true, withFileTypes:true })) {
@@ -142,7 +121,8 @@ run(compiler, ["/Q", "/O"+build, "/F"+name, "/DStage="+app, "/DVersion="+version
   wizard], { stdio:"inherit" });
 // Keep the legacy receipt key for existing verification tools.
 const receipt = { version, buildId, sourceBase:git("rev-parse","HEAD"), optional:requiredCep,
-  dependencySource, bundle:digest, lock:files["package-lock.json"],
+  dependencySource:"npm-ci", runtime:files["runtime/node.exe"], lock:files["package-lock.json"],
   manifest:sha(catalogFile), count:Object.keys(files).length, report, wizardHash, compiler:sha(compiler), exe, sha256:sha(exe) };
 fs.writeFileSync(path.join(build,"build.json"),JSON.stringify(receipt,null,2)+"\n");
+fs.writeFileSync(exe + ".sha256", receipt.sha256 + "  " + path.basename(exe) + "\n", { flag:"wx" });
 console.log(buildId, receipt.count, "files\n", exe, "\nSHA256:", receipt.sha256);

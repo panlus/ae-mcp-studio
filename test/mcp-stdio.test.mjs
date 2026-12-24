@@ -10,7 +10,27 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-test("MCP stdio server completes handshake, exposes v0.3.2 instructions and all 27 tools", async () => {
+test("Windows setup, panel, JSX and the update download agree with this release", async () => {
+  const read = file => fs.readFileSync(path.join(REPO_ROOT, file), "utf8");
+  const { version } = JSON.parse(read("package.json"));
+  const lock = JSON.parse(read("package-lock.json"));
+  assert.equal(lock.version, version);
+  assert.equal(lock.packages[""].version, version);
+  const manifest = read("cep/CSXS/manifest.xml");
+  assert.ok(manifest.includes('ExtensionBundleVersion="' + version + '"'));
+  assert.ok(manifest.includes('Id="com.aemcp.studio.panel" Version="' + version + '"'));
+  assert.ok(read("cep/index.html").includes(">v" + version + "</button>"));
+  assert.ok(read("cep/panel.js").includes('var VERSION = "' + version + '"'));
+  assert.ok(read("cep/jsx/host.jsx").includes('AEMCP_STUDIO.version = "' + version + '"'));
+  const { actionFor } = await import("../cep/updates.cjs");
+  const name = "AE-MCP-Studio-" + version + "-win-x64.exe";
+  const update = actionFor({ tag: "v" + version, version, assets: [name] },
+    { kind: "bundled", platform: "win32", arch: "x64" });
+  assert.equal(update.type, "download");
+  assert.equal(update.url, "https://github.com/panlus/ae-mcp-studio/releases/download/v" + version + "/" + name);
+});
+
+test("MCP stdio server completes handshake, exposes v0.4.0 instructions and all 27 tools", async () => {
   const args = [path.join(REPO_ROOT, "test", "support", "stdio-host.mjs")];
   permitNode(args);
   const transport = new StdioClientTransport({
@@ -19,12 +39,13 @@ test("MCP stdio server completes handshake, exposes v0.3.2 instructions and all 
     env: { WP00_PARENT_TEMP: tempRoot },
     cwd: REPO_ROOT
   });
-  const client = new Client({ name: "ae-mcp-studio-test-client", version: "0.3.2" });
+  const client = new Client({ name: "ae-mcp-studio-test-client", version: "0.4.0" });
 
   try {
     await client.connect(transport);
+    assert.equal(client.getServerVersion().version, "0.4.0");
     const instructions = client.getInstructions();
-    assert.ok(instructions && instructions.includes("v0.3.2"), "Expected v0.3.2 instructions");
+    assert.ok(instructions && instructions.includes("v0.4.0"), "Expected v0.4.0 instructions");
     assert.ok(instructions.includes("Editability first"), "Expected engineering instructions");
     assert.ok(instructions.includes("hybrid_precomp"), "Expected hybrid 3D precomp rule");
 
