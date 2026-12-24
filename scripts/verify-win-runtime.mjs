@@ -178,7 +178,7 @@ try {
   const win = process.env.SystemRoot || "C:\\Windows";
   const system = path.join(win, "System32");
   const env = {
-    PATH: [system, path.join(system, "WindowsPowerShell", "v1.0")].join(path.delimiter),
+    PATH: system,
     TEMP: os.tmpdir(), TMP: os.tmpdir(), SYSTEMROOT: win, WINDIR: win
   };
   process.env.PATH = env.PATH;

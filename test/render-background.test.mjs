@@ -128,6 +128,9 @@ test("video verification uses decoded frames and stream timing, including alpha 
   const result = await check(16, "end");
   assert.equal(result.alpha, true);
   assert.equal(result.lastFrameDecoded, true);
+  for (const avg_frame_rate of [undefined, null, "", "0/0", "30/0", "N/A"]) {
+    await assert.rejects(check(16, "end", { avg_frame_rate }), { code: "RENDER_OUTPUT_INVALID" });
+  }
   await assert.rejects(check(15, "end"), { code: "RENDER_OUTPUT_INVALID" });
   await assert.rejects(check(16, "continue"), { code: "RENDER_OUTPUT_INVALID" });
   await assert.rejects(check(16, "end", { width: 4095 }), { code: "RENDER_OUTPUT_INVALID" });

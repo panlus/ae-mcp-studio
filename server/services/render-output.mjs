@@ -49,7 +49,7 @@ export async function verifyRenderOutput(outputPath, expected, {
   const sibling = path.join(path.dirname(ffmpegPath), name);
   const ffprobe = fs.existsSync(sibling) ? sibling : name;
   const options = { windowsHide: true, timeout: timeoutMs, signal, maxBuffer: 4 * 1024 * 1024 };
-  let stream, frames, format;
+  let stream, frames, format, frameRate;
   try {
     signal?.throwIfAborted();
     const probe = await run(ffprobe, [
@@ -61,6 +61,9 @@ export async function verifyRenderOutput(outputPath, expected, {
     stream = metadata.streams?.[0];
     format = metadata.format;
     if (!stream) throw new Error("No video stream.");
+    const [num, den] = String(stream.avg_frame_rate ?? "").split("/").map(Number);
+    frameRate = num / den;
+    if (!Number.isFinite(frameRate) || frameRate <= 0) throw new Error("Missing or invalid video frame rate.");
     signal?.throwIfAborted();
     const decoded = await run(ffmpegPath, [
       "-nostdin", "-v", "error", "-xerror", "-i", outputPath, "-map", "0:v:0",
@@ -78,8 +81,6 @@ export async function verifyRenderOutput(outputPath, expected, {
       String(err.stderr || err.message).trim().slice(-420)), outputPath);
   }
 
-  const [num, den] = stream.avg_frame_rate.split("/").map(Number);
-  const frameRate = num / den;
   const duration = Number(stream.duration) || frames / frameRate;
   const expectedFrames = Math.round(expected.duration * expected.frameRate);
   const actual = {
@@ -91,8 +92,7 @@ export async function verifyRenderOutput(outputPath, expected, {
   if (after.mtimeMs !== before.mtimeMs || after.size !== before.size || after.ino !== before.ino) {
     invalid("The output changed during verification.", outputPath, actual);
   }
-  if (!Number.isFinite(frameRate) || !(frameRate > 0) ||
-      (expected.width && expected.width !== actual.width) || (expected.height && expected.height !== actual.height) ||
+  if ((expected.width && expected.width !== actual.width) || (expected.height && expected.height !== actual.height) ||
       Math.abs(frameRate - expected.frameRate) > Math.max(0.001, expected.frameRate * 0.0001) ||
       frames !== expectedFrames || Math.abs(duration - expected.duration) > 0.51 / expected.frameRate) {
     invalid("Rendered dimensions, timing or decoded frame count do not match the requested range.", outputPath, actual);

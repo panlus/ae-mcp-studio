@@ -25,10 +25,16 @@ async function startQueue(args, bridge, verify) {
   }
   bridge.reportProgress?.({ ...result, phase: "verifying" });
   const { outputPath, width, height, frameRate, duration } = result;
+  const signal = bridge.beginVerification?.();
   try {
-    const verification = await verify(outputPath, { width, height, frameRate, duration });
+    const verification = await verify(outputPath, { width, height, frameRate, duration }, { signal });
     return { ...result, verification };
   } catch (err) {
+    if (signal?.aborted) {
+      throw Object.assign(new Error("AE finished rendering. Verification was cancelled. The output file was kept."), {
+        code: "TASK_CANCELLED", details: { render: result, verified: false }
+      });
+    }
     throw Object.assign(new Error("AE finished but output verification failed. Inspect the existing file before retrying. " + err.message), {
       code: err.code || "OUTPUT_VERIFICATION_FAILED", details: { render: result, verification: err.details }
     });

@@ -25,10 +25,12 @@ function summary(t) {
 function failure(code, message) { return Object.assign(new Error(message), { code }); }
 
 function cancel(t) {
-  if (t.finishedAt || t.cancelRequested) return;
+  if (t.finishedAt) return;
   t.cancelRequested = true;
   t.state = "cancelling";
-  t.controller.abort(failure("TASK_CANCELLED", "Cancelled. Check completed steps before starting a new request."));
+  const reason = failure("TASK_CANCELLED", "Cancelled. Check completed steps before starting a new request.");
+  t.controller.abort(reason);
+  t.verification?.abort(reason);
 }
 
 export function createTaskStore() {
@@ -118,6 +120,7 @@ export function createTaskStore() {
       t.finishedAt = Date.now();
       t.size = Buffer.byteLength(raw || "");
       delete t.controller;
+      delete t.verification;
       delete t.expire;
       // Retain the last completions, including older jobs that just returned.
       tasks.delete(t.taskId);

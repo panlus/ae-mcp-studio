@@ -2,6 +2,8 @@ import { tempRoot } from "./support/isolation.mjs";
 import { panelFixture } from "./support/production-panel.mjs";
 import { loadHost } from "./support/production-host.mjs";
 import { createBridgeClient } from "../server/bridge-client.mjs";
+import { registerRenderQueueTool } from "../server/tools/render_queue.mjs";
+import { verifyRenderOutput } from "../server/services/render-output.mjs";
 import { createStudioMcpServer } from "../server/index.mjs";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -136,6 +138,54 @@ test("late preflight cannot launch a render even if receipt already finished, tr
   assert.deepEqual(result.progress.unexecuted, ["rq_start"]);
   assert.deepEqual(calls, ["rq_preflight"]);
 });
+
+for (const scenario of ["cancel during decode", "late DONE", "cancel during render", "cancel during late decode"]) {
+  test("queue verification: " + scenario, async () => {
+    const outputPath = path.join(tempRoot, randomUUID() + ".mov");
+    const meta = { outputPath, width: 640, height: 360, frameRate: 25, duration: 1 };
+    const rendered = { ok: true, data: { ...meta, status: "DONE" } };
+    const ops = [];
+    const bridge = bridgeWith(async (url, { body }) => {
+      if (url.endsWith("/task")) return reply({ state: "finished", result: rendered });
+      const { op } = JSON.parse(body);
+      ops.push(op);
+      if (op === "rq_preflight") return reply({ ok: true, data: meta });
+      fs.writeFileSync(outputPath, "rendered");
+      if (scenario === "cancel during render") await cancel();
+      if (scenario.includes("late")) return reply({ error: { code: "TIMEOUT", message: "late" } }, 500);
+      return reply(rendered);
+    });
+    let invoke, taskId;
+    const cancel = () => bridge.inspectTask({ action: "cancel", taskId });
+    const run = async (cmd, argv, { signal }) => {
+      if (argv.includes("-show_entries")) {
+        return { stdout: JSON.stringify({ streams: [{ ...meta, avg_frame_rate: "25/1" }] }) };
+      }
+      if (scenario.includes("decode")) await cancel();
+      signal.throwIfAborted();
+      return { stdout: "frame=25\nprogress=end\n" };
+    };
+    registerRenderQueueTool({ registerTool(name, schema, handler) { invoke = handler; } }, bridge, {
+      verifyRenderOutput: (file, expected, options) => verifyRenderOutput(file, expected, { ...options, ffmpegPath: "ffmpeg", run })
+    });
+    const args = { action: "start", index: 1, comp: "@id:3", outputPath, background: true };
+    const receipt = await bridge.runTool("ae_render_queue", args, () => invoke(args));
+    taskId = JSON.parse(receipt.content[0].text).taskId;
+    const job = await done((_, query) => bridge.inspectTask(query), taskId);
+    assert.deepEqual(ops, ["rq_preflight", "rq_start"]);
+    assert.equal(fs.readFileSync(outputPath, "utf8"), "rendered");
+    assert.equal(!!job.cancelRequested, scenario.startsWith("cancel"));
+    if (scenario.includes("decode")) {
+      assert.equal(job.state, "cancelled");
+      assert.equal(job.result.code, "TASK_CANCELLED");
+      assert.equal(job.result.details.render.status, "DONE");
+      assert.equal(job.result.details.verified, false);
+    } else {
+      assert.equal(job.state, "completed");
+      assert.equal(job.result.verification.verified, true);
+    }
+  });
+}
 
 test("lost host receipt remains unknown, and multiple AE instances never auto-dismiss a dialog", async t => {
   let clicks = 0, posts = 0;

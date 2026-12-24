@@ -9,14 +9,14 @@ export function platformFixture() {
   const events = [];
   const execFile = (command, args, opts, callback) => {
     events.push({ kind: "exec", command });
-    const script = command === "powershell.exe" ? Buffer.from(args.at(-1), "base64").toString("utf16le") : "";
+    const script = path.win32.basename(command) === "powershell.exe" ? Buffer.from(args.at(-1), "base64").toString("utf16le") : "";
     const stdout = command === "where.exe" ? "C:\\fixture\\ffmpeg.exe\n" : script.includes("ContainsImage") ? JSON.stringify({ hasImage: true, path: "C:/fixture/clipboard.png", width: 1, height: 1 }) : JSON.stringify({ running: true, dialogs: { title: "Fixture dialog", text: "Synthetic only", buttons: ["OK"] } });
     callback(null, stdout, "");
   };
   // node's real execFile has this custom promisify shape; keep the fake at that boundary.
   execFile[promisify.custom] = (...args) => new Promise((resolve, reject) => execFile(...args, (err, stdout, stderr) => err ? reject(err) : resolve({ stdout, stderr })));
   const context = vm.createContext({ execFile, promisify, path: path.win32, Buffer,
-    process: { platform: "win32", env: { LOCALAPPDATA: "C:\\fixture\\local", APPDATA: "C:\\fixture\\roaming", ProgramFiles: "C:\\fixture\\programs" } },
+    process: { platform: "win32", env: { SystemRoot: "E:\\Windows", LOCALAPPDATA: "C:\\fixture\\local", APPDATA: "C:\\fixture\\roaming", ProgramFiles: "C:\\fixture\\programs" } },
     os: { tmpdir: () => "C:\\fixture\\tmp", homedir: () => "C:\\fixture\\home" },
     fs: { existsSync(p) { events.push({ kind: "exists", path: p }); return /ffmpeg\.exe$/.test(p); }, readdirSync() { return []; }, mkdirSync(p) { events.push({ kind: "mkdir", path: p }); } }
   });

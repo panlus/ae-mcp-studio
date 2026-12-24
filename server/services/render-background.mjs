@@ -2,7 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { findAerender } from "../../platform/index.mjs";
+import platform, { findAerender } from "../../platform/index.mjs";
 import { publishNewVideo, requireNewVideo, verifyRenderOutput } from "./render-output.mjs";
 
 const execute = promisify(execFile);
@@ -19,7 +19,7 @@ async function matchingRenderer({ startup, aeVersion }, signal) {
   const options = { signal, windowsHide: true, timeout: 8000 };
   let version;
   if (windows) {
-    const info = await execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    const info = await execute(platform.windowsPowerShellPath(), ["-NoProfile", "-NonInteractive", "-Command",
       "(Get-Item -LiteralPath $env:AE_STUDIO_RENDERER).VersionInfo.FileVersion"], {
       ...options, env: { ...process.env, AE_STUDIO_RENDERER: executable }
     });

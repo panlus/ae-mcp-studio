@@ -151,7 +151,7 @@ cd ae-mcp-studio
 | `cancel` | 按 `taskId` 撤回排队请求、停止后续步骤或结束本次独立渲染进程。已进入 AE 的操作等待安全停止点，已完成的步骤保留。 |
 | `result` | 按 `taskId` 取回已完成的结果或失败原因，包括核验数据。批处理进度使用从 0 开始的步骤序号。 |
 
-超时先看 `details.taskId` 或 `list`。`awaiting_callback` 表示仍在等原回调，`unknown` 表示需回查工程和文件。已请求取消的前台任务仍可能正常完成，以最终状态为准。任务历史保存在会话内存，最多保留最近完成的 48 项，结果较大时数量会减少。关闭会话后无法取回记录。
+超时先看 `details.taskId` 或 `list`。`awaiting_callback` 表示仍在等原回调，`unknown` 表示需回查工程和文件。AE 前台渲染期间请求取消，队列仍可能正常完成并进入验片，以最终状态为准。进入 `verifying` 后调用 `ae_task(cancel)` 会停止验片并保留文件，结果中 `details.render.status` 为 `DONE`、`details.verified` 为 `false`。任务历史保存在会话内存，最多保留最近完成的 48 项，结果较大时数量会减少。关闭会话后无法取回记录。
 
 ---
 

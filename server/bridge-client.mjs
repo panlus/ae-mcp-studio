@@ -333,6 +333,13 @@ export function createBridgeClient(options = {}) {
     inspectTask: tasks.inspect,
     closeTasks: tasks.close,
     taskSignal: () => calls.getStore()?.task?.controller?.signal,
+    beginVerification() {
+      const task = calls.getStore()?.task;
+      if (!task) return;
+      // A late DONE still needs verification even if the host wait already expired.
+      task.verification = new AbortController();
+      return task.verification.signal;
+    },
     reportProgress(update) {
       const task = calls.getStore()?.task;
       if (task && !task.finishedAt) Object.assign(task.progress, update);

@@ -11,6 +11,8 @@ test("production Windows adapter under recorded fake OS returns structured outpu
   assert.equal(typeof d.supported, "boolean");
   assert.ok(Array.isArray(d.dialogs));
   assert.equal(d.dialogs[0].title, "Fixture dialog");
+  assert.equal(events.find(e => e.kind === "exec").command,
+    "E:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
 
   const aer = await findAerender();
   assert.ok(aer === null || typeof aer === "string");

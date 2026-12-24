@@ -6,13 +6,17 @@ import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
+export function windowsPowerShellPath() {
+  return path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+}
+
 function runEncodedPs(script, timeout = 10000, { sta = false } = {}) {
   const encoded = Buffer.from(script, "utf16le").toString("base64");
   const args = [];
   if (sta) args.push("-STA");
   args.push("-NoProfile", "-NonInteractive", "-EncodedCommand", encoded);
   return execFileAsync(
-    "powershell.exe",
+    windowsPowerShellPath(),
     args,
     { timeout, windowsHide: true, maxBuffer: 1024 * 1024 }
   );

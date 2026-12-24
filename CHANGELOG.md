@@ -9,6 +9,8 @@ The main branch still reports `0.3.2`. The changes below apply to source checkou
 - Added `ae_task` for session-local progress, targeted cancellation and retrieval of late results. Batches can stop between steps. Long jobs support `background` and `requestKey`.
 - Added `ae_render_queue(start)` for a single checked item and `ae_render_queue(aerender)` for a saved, uniquely named comp. Failed template setup removes the new item. Check the installed templates and use a fresh output file.
 - Video renders and MP4 previews require FFmpeg and ffprobe for verification. They check decoded frames, duration and dimensions and protect existing files. A late AE response never starts the next render.
+- Cancelling during queue output verification stops the check and keeps the rendered file. A late completion is still verified after a transport timeout. Missing video frame rates now return `RENDER_OUTPUT_INVALID`.
+- Windows AE detection and renderer version checks use the system PowerShell path even when the client has a minimal `PATH`.
 - Reopen the updated panel and restart the MCP client for task support. Updated the Windows runtime check for 27 tools.
 
 ### Editable motion and timeline handoff · 2026-12-25
