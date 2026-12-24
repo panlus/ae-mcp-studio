@@ -12,11 +12,13 @@
 >
 > ![contact sheet](docs/media/contact-sheet.jpg)
 
-**0.4.0 · Windows x64**　安装只需 `AE-MCP-Studio-0.4.0-win-x64.exe`。已拿到安装包可直接按[快速开始](#快速开始)操作。公开下载以 [GitHub Releases](https://github.com/panlus/ae-mcp-studio/releases) 中实际列出的文件为准。Apple Silicon 版支持 macOS 13.5 及以上，安装与 AE 操作待真机验证。见[版本变化](CHANGELOG.md)。
+**下载 v0.4.0**　[Windows x64 正式版 · EXE](https://github.com/panlus/ae-mcp-studio/releases/download/v0.4.0/AE-MCP-Studio-0.4.0-win-x64.exe)　|　[Mac 预览版 · Apple Silicon · DMG](https://github.com/panlus/ae-mcp-studio/releases/download/v0.4.0/AE-MCP-Studio-0.4.0-mac-arm64.dmg)
+
+Mac 预览版适用于 macOS 13.5 及以上。按系统下载一个安装包即可，已内置 Node.js。见[快速开始](#快速开始)和[发行说明及校验值](https://github.com/panlus/ae-mcp-studio/releases/tag/v0.4.0)。
 
 查询分离后的「位置」会按轴返回关键帧和静态值。调整效果前先让 AI 列出当前实例的参数。写入失败时可查看[属性和脚本错误的处理方法](docs/GUIDE.zh-CN.md#检查位置和效果参数)。
 
-Windows 11 上的 AE 2027（`27.0x78`）已实测属性寻址、关键帧、面板权限提示和联系表。AE 2024（`24.2.1`）有项目试用记录。macOS 脚本尚待真机验证。
+Windows 11 上的 AE 2027（`27.0x78`）已实测属性寻址、关键帧、面板权限提示和联系表。AE 2024（`24.2.1`）有项目试用记录。Mac 预览版已通过安装、修复和卸载自动化测试，尚待在 Mac 上联测 AE 和 AI 客户端。
 
 [中文使用指南](docs/GUIDE.zh-CN.md) · [让 AI 帮你安装或更新](docs/AGENT-SETUP.md) · [属性路径契约](docs/PROPERTY-PATHS.md) · [MIT 许可](LICENSE)
 

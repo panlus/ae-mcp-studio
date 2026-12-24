@@ -11,11 +11,13 @@ An MCP server + CEP panel for professional motion design: build comps, animate, 
 >
 > ![contact sheet](docs/media/contact-sheet.jpg)
 
-**0.4.0 · Windows x64**　You only need `AE-MCP-Studio-0.4.0-win-x64.exe`. If you have the installer, follow [Quick start](#quick-start). Check the assets on [GitHub Releases](https://github.com/panlus/ae-mcp-studio/releases) for public availability. An Apple silicon preview is available for testing on macOS 13.5 or later. See the [changelog](CHANGELOG.md).
+**Download v0.4.0**　[Windows x64 · EXE](https://github.com/panlus/ae-mcp-studio/releases/download/v0.4.0/AE-MCP-Studio-0.4.0-win-x64.exe)　|　[Mac preview · Apple silicon · DMG](https://github.com/panlus/ae-mcp-studio/releases/download/v0.4.0/AE-MCP-Studio-0.4.0-mac-arm64.dmg)
+
+The Mac preview requires macOS 13.5 or later. Download the installer for your platform. Both include Node.js. See [Quick start](#quick-start) and the [release notes and checksums](https://github.com/panlus/ae-mcp-studio/releases/tag/v0.4.0).
 
 `ae_keyframe(get)` returns separate timelines and static values for separated Position. List the effect instance before editing it. Check [property paths and error details](docs/PROPERTY-PATHS.md#reading-and-editing-properties) before retrying.
 
-Tests on Windows 11 with AE 2027 (`27.0x78`) covered property lookup, keyframes, the panel’s permission indicator and contact sheets. AE 2024 (`24.2.1`) has been used in a project. The macOS scripts still need testing on hardware.
+Tests on Windows 11 with AE 2027 (`27.0x78`) covered property lookup, keyframes, the panel’s permission indicator and contact sheets. AE 2024 (`24.2.1`) has been used in a project. The Mac preview passed automated install, repair and uninstall tests. Testing with After Effects and an AI client on Mac is pending.
 
 [Chinese user guide](docs/GUIDE.zh-CN.md) · [AI-assisted setup and updates in Chinese](docs/AGENT-SETUP.md) · [Property paths](docs/PROPERTY-PATHS.md) · [MIT license](LICENSE)
 

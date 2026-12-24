@@ -1,6 +1,6 @@
 # AE MCP Studio 架构与版本沿革
 
-**当前 `main` 提供 27 个 MCP 工具，支持在 After Effects 中读取工程、编辑原生图层和关键帧、输出预览。** 面板使用 AE 自带的 CEP 接口，客户端通过本地 Node.js 进程调用工具。Windows 有真机记录，macOS 安装与创作流程仍待真机验证。
+**当前 `main` 提供 27 个 MCP 工具，支持在 After Effects 中读取工程、编辑原生图层和关键帧、输出预览。** 面板使用 AE 自带的 CEP 接口，客户端通过本地 Node.js 进程调用工具。Windows 有 AE 真机记录。Mac 预览版已在 [macOS 15.8.3 ARM64](https://github.com/panlus/ae-mcp-studio/actions/runs/51664163422) 自动验证安装、修复和卸载，尚待在 Mac 上联测 AE 和 AI 客户端。
 
 本文按 0.4.0 整理。Windows x64 安装版使用独立的 Node.js 运行环境，支持修复、迁移、卸载和面板更新提示。Apple Silicon Mac 预览版采用用户级应用和链接，保留源码部署。核查差异时记录版本号和构建号，或源码的 Git 提交。
 
