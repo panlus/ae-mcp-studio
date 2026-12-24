@@ -19,6 +19,16 @@
       --mono: "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    ::selection { background: rgba(82, 148, 226, 0.35); color: #ffffff; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #3a3f47; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #4d5560; }
+    button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {
+      outline: 1px solid var(--accent);
+      outline-offset: 1px;
+    }
     html, body {
       margin: 0;
       padding: 0;
@@ -322,6 +332,199 @@
     .footer-toast.warn { color: var(--warn); }
     .footer-toast.err { color: var(--err); }
     .sig { color: #727982; flex-shrink: 0; letter-spacing: 0.2px; }
+    /* The version check and copy actions work without an AI client. */
+    .brand .ver {
+      padding: 2px 5px;
+      background: transparent;
+      border-color: transparent;
+      color: #b5bbc2;
+      font-variant-numeric: tabular-nums;
+    }
+    .brand .ver:hover { border-color: var(--accent); color: #ffffff; }
+    .v, .ts, .count-muted, .pill { font-variant-numeric: tabular-nums; }
+    #tab-bridge { overflow-y: auto; }
+    #tab-bridge .log-box { min-height: 82px; }
+    .setup-hint {
+      color: #9ba5b1;
+      font-size: 10.5px;
+      line-height: 1.4;
+      flex-shrink: 0;
+      overflow-wrap: anywhere;
+    }
+    #btnCopy.copied, #btnConfig.copied {
+      border-color: #2f6f51;
+      color: var(--ok);
+    }
+    #advanced {
+      color: #aeb5bf;
+      flex-shrink: 0;
+      font-size: 11px;
+      background: #1a1c1f;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 4px 8px;
+    }
+    #advanced summary { cursor: pointer; user-select: none; }
+    #safeInfo {
+      margin: 6px 0 2px;
+      padding-top: 5px;
+      border-top: 1px solid #2a2d32;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      user-select: text;
+      color: #c8d1dc;
+      font: 10.5px/1.5 var(--mono);
+    }
+    #updateBanner {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 9px;
+      background: #1d3b58;
+      border: 1px solid #4879a8;
+      border-radius: 4px;
+      color: #e6f3ff;
+      font-weight: 600;
+      text-align: left;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      flex-shrink: 0;
+    }
+    #updateBanner:hover { background: #23476a; border-color: #5d93c7; }
+    .whats-new-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: #1b2822;
+      border: 1px solid #2f5c47;
+      border-radius: 4px;
+      padding: 2px 4px 2px 8px;
+      flex-shrink: 0;
+    }
+    #whatsNewOpen {
+      flex: 1;
+      min-width: 0;
+      padding: 2px 0;
+      border: 0;
+      background: transparent;
+      color: #bcebd4;
+      font-size: 10.5px;
+      text-align: left;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    #whatsNewOpen:hover { color: #e2faee; }
+    #whatsNewClose {
+      border: 0;
+      background: transparent;
+      color: #8ab8a1;
+      padding: 0 5px;
+      font-size: 13px;
+      line-height: 1.2;
+      flex-shrink: 0;
+    }
+    #whatsNewClose:hover { color: #ffffff; }
+    #updateBox {
+      position: fixed;
+      z-index: 10;
+      left: 8px;
+      right: 8px;
+      top: 38px;
+      max-height: calc(100% - 46px);
+      margin: auto;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      overflow-y: auto;
+      background: #1f2328;
+      border: 1px solid #4874a2;
+      border-radius: 6px;
+      padding: 10px 11px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6), 0 0 0 200vmax rgba(10, 12, 15, 0.58);
+      overflow-wrap: anywhere;
+    }
+    #updateBox header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    #newVersion { font-size: 13px; line-height: 1.35; color: #f0f6fc; }
+    #closeUpdate {
+      font-size: 16px;
+      line-height: 1;
+      padding: 2px 6px;
+      border: 0;
+      background: transparent;
+      color: #9aa4b0;
+      flex-shrink: 0;
+    }
+    #closeUpdate:hover { color: #ffffff; background: #2c323a; }
+    #updateDate { color: #9aa6b4; font-size: 10.5px; font-family: var(--mono); flex-shrink: 0; }
+    #updateNotes {
+      margin: 2px 0;
+      padding: 7px 8px;
+      background: #16191d;
+      border: 1px solid #2b3138;
+      border-radius: 4px;
+      max-height: 170px;
+      min-height: 52px;
+      overflow-y: auto;
+      white-space: pre-line;
+      user-select: text;
+      font-size: 11px;
+      line-height: 1.48;
+      color: #dce3ec;
+    }
+    #updateHint { color: #b5c1ce; font-size: 10.5px; line-height: 1.4; flex-shrink: 0; }
+    #doUpdate {
+      width: 100%;
+      margin: 2px 0 0;
+      padding: 6px 8px;
+      background: #23507d;
+      border-color: #4f86bd;
+      color: #f0f7ff;
+      font-weight: 600;
+      white-space: normal;
+      flex-shrink: 0;
+    }
+    #doUpdate:hover { background: #2a5f94; }
+    #doUpdate:disabled { opacity: 0.68; cursor: default; }
+    .update-links { display: flex; flex-wrap: wrap; gap: 4px; flex-shrink: 0; }
+    .update-links button {
+      flex: 1 1 auto;
+      min-width: 68px;
+      font-size: 10.5px;
+      padding: 4px 6px;
+      white-space: normal;
+    }
+    @media (max-width: 305px) {
+      .header, .brand { flex-wrap: wrap; row-gap: 3px; }
+      .header-right { flex-direction: row-reverse; }
+      .tabs .tab-btn, .actions button { padding: 4px 4px; white-space: normal; }
+      .log-head { flex-wrap: wrap; gap: 4px; }
+      .kv { grid-template-columns: minmax(52px, 34%) minmax(0, 1fr); gap: 4px; }
+      .kv .v { overflow-wrap: anywhere; white-space: normal; }
+      .sig { display: none; }
+    }
+    @media (max-width: 255px) {
+      .kv .k[data-i18n="kv_dialog"], .kv .k[data-i18n="kv_dialog"] + div { grid-column: 1 / -1; }
+      .actions { grid-template-columns: 1fr; gap: 4px; }
+      #updateBox { left: 5px; right: 5px; top: 44px; max-height: calc(100% - 50px); padding: 8px; }
+      #updateNotes { max-height: 120px; }
+      .update-links button { flex: 1 1 100%; }
+    }
+    @media (max-width: 230px) {
+      .wrap { padding: 6px; gap: 5px; }
+    }
+    @media (max-height: 360px) {
+      #updateBox { top: 8px; max-height: calc(100% - 16px); }
+      #updateNotes { max-height: 92px; min-height: 40px; }
+    }
   </style>
 </head>
 <body>
@@ -329,7 +532,7 @@
     <div class="header">
       <div class="brand">
         <h1>AE MCP Studio</h1>
-        <span class="ver" id="appVer">v0.3.2</span>
+        <button class="ver" id="appVer" data-i18n-title="check_update">v0.3.2</button>
       </div>
       <div class="header-right">
         <button id="btnLang" class="lang-btn" title="Switch Language / 切换语言">EN</button>
@@ -337,6 +540,11 @@
       </div>
     </div>
 
+    <button id="updateBanner" hidden></button>
+    <div id="whatsNewBar" class="whats-new-bar" hidden>
+      <button id="whatsNewOpen"></button>
+      <button id="whatsNewClose" data-i18n-title="close" aria-label="Close / 关闭">×</button>
+    </div>
     <div class="tabs">
       <button class="tab-btn active" data-tab="bridge" data-i18n="tab_bridge">Bridge</button>
       <button class="tab-btn" data-tab="library" data-i18n="tab_library">Library</button>
@@ -369,16 +577,22 @@
       </div>
 
       <div class="actions">
-        <button id="btnReload" class="primary" data-i18n="btn_reload">Reload JSX</button>
+        <button id="btnCopy" class="primary" data-i18n="btn_copy_info">Copy AI setup prompt</button>
+        <button id="btnConfig" data-i18n="btn_config">Copy MCP config</button>
+        <button id="btnReload" data-i18n="btn_reload">Reload JSX</button>
         <button id="btnReset" data-i18n="btn_reset">Reset Queue</button>
-        <button id="btnCopy" data-i18n="btn_copy_info">Copy Bridge Info</button>
-        <button id="btnClear" data-i18n="btn_clear_log">Clear Log</button>
       </div>
+      <div id="setupHint" class="setup-hint" data-i18n="json_hint">JSON config fits mcpServers clients; copy the AI setup prompt for other formats.</div>
 
+      <details id="advanced">
+        <summary data-i18n="advanced">Advanced diagnostics</summary>
+        <pre id="safeInfo"></pre>
+      </details>
       <div class="log-box">
         <div class="log-head">
           <span data-i18n="log_title">Execution Log</span>
           <span id="vCalls">0 calls</span>
+          <button id="btnClear" class="mini-btn" data-i18n="btn_clear_log">Clear Log</button>
         </div>
         <div id="logList"></div>
       </div>
@@ -464,7 +678,23 @@
     </div>
   </div>
 
+  <section id="updateBox" hidden aria-labelledby="newVersion">
+    <header><strong id="newVersion"></strong>
+      <button id="closeUpdate" data-i18n-title="close" aria-label="Close / 关闭">×</button>
+    </header>
+    <div id="updateDate"></div>
+    <div id="updateNotes"></div>
+    <div id="updateHint"></div>
+    <button class="primary" id="doUpdate"></button>
+    <div class="update-links">
+      <button id="updateDetails" data-i18n="update_details">Release notes</button>
+      <button id="updateLater" data-i18n="update_later">Remind me later</button>
+      <button id="updateSkip" data-i18n="update_skip">Skip this version</button>
+    </div>
+  </section>
+
   <script src="./panel.js"></script>
+  <script src="./studio-actions.js"></script>
   <script src="./library-ui.js"></script>
 </body>
 </html>

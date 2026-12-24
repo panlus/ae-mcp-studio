@@ -46,6 +46,7 @@ function copy(rel) {
 }
 for (const name of ["package.json", "package-lock.json", "LICENSE", "THIRD_PARTY_NOTICES.md",
   "cep/index.html", "cep/panel.js", "cep/library-ui.js", "cep/user-data.cjs", "cep/legacy.cjs",
+  "cep/connection.cjs", "cep/updates.cjs", "cep/studio-actions.js",
   "cep/CSXS/manifest.xml", "cep/jsx/vendor/json2.js", "scripts/verify-win-runtime.mjs",
   "scripts/migrate-user-data.mjs", "skills/ae-mcp-studio/SKILL.md"]) copy(name);
 function copyMatching(dir, ext, recursive = false) {
@@ -66,6 +67,15 @@ if (hash(process.execPath) === nodeSha) fs.copyFileSync(process.execPath, node);
 else fetchPinned("https://nodejs.org/dist/v" + version + "/win-x64/node.exe", node, nodeSha);
 fetchPinned("https://raw.githubusercontent.com/nodejs/node/v" + version + "/LICENSE",
   path.join(app, "runtime/LICENSE"), licenseSha, process.env.AE_STUDIO_NODE_LICENSE);
+const lock = JSON.parse(fs.readFileSync(path.join(app, "package-lock.json")));
+if (lock.lockfileVersion !== 3 || !lock.packages?.[""]) throw Error("Expected npm lockfile v3");
+for (const [name, entry] of Object.entries(lock.packages)) {
+  if (!name) continue;
+  if (entry.link || !entry.resolved?.startsWith("https://registry.npmjs.org/") ||
+      !/^sha512-[A-Za-z0-9+/]{86}==$/.test(entry.integrity)) {
+    throw Error("Expected a locked npm tarball with SHA-512 integrity: " + name);
+  }
+}
 run(process.execPath, [process.env.npm_execpath, "ci", "--os=win32", "--cpu=x64", "--omit=dev", "--include=prod", "--include=optional",
   "--ignore-scripts", "--no-bin-links", "--no-audit", "--no-fund"]);
 
@@ -74,7 +84,7 @@ function launcher(name, command, setup = []) {
     "@echo off", "setlocal EnableExtensions DisableDelayedExpansion", "chcp 65001 >nul",
     'set "NODE_OPTIONS="', 'set "NODE_PATH="', ...setup,
     'if not exist "%~dp0runtime\\node.exe" (',
-    "  echo 缺少内置运行环境。请完整解压 Windows x64 验证包。", "  pause", "  exit /b 1", ")",
+    "  echo 缺少内置运行环境。请完整解压 Windows x64 验证包。 / Bundled runtime missing; extract the full Windows x64 archive.", "  pause", "  exit /b 1", ")",
     '"%~dp0runtime\\node.exe" --no-global-search-paths "%~dp0scripts\\' + command,
     'set "result=%errorlevel%"', "pause", "exit /b %result%", ""
   ];

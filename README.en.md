@@ -11,7 +11,7 @@ An MCP server + CEP panel for professional motion design: build comps, animate, 
 >
 > ![contact sheet](docs/media/contact-sheet.jpg)
 
-**Current source**　This guide covers `main`. The version number is still 0.3.2. See the [changelog](CHANGELOG.md) for setup and diagnostic changes made after the v0.3.2 tag.
+**Version scope**　The `main` branch still reports 0.3.2. The Windows x64 installer, panel setup shortcuts and update notices are [unreleased changes on main](CHANGELOG.md#unreleased). The original `v0.3.2` tag has no update notices. Check manually for the first upgrade.
 
 Tests on Windows 11 with AE 2027 (`27.0x78`) covered property lookup, keyframes, the panel’s permission indicator and contact sheets. AE 2024 (`24.2.1`) has been used in a project. The macOS scripts still need testing on hardware.
 
@@ -45,7 +45,11 @@ The AI client connects to a local Node server over stdio or Streamable HTTP. The
 
 > For AI-assisted setup, copy the prompt for your platform from the [Chinese setup guide](docs/AGENT-SETUP.md). The assistant needs access to your local terminal and support for local MCP servers.
 
-**Manual setup** requires Git, Node.js 20.9.0 or later (22 or 24 recommended), npm and After Effects (2025 or newer recommended). In AE, enable **Preferences → Scripting & Expressions → Allow Scripts to Write Files and Access Network**.
+**Windows x64 installer · Internal testing**　The installer bundles Node.js. Choose **Copy AI setup prompt** or **Copy MCP config** on the final installer page. You can also reopen the AE panel later to copy either one. Apply the configuration in your client. Click the panel version to check for updates. Git and source ZIP installs get instructions specific to their source. For a standalone install, download and run the installer yourself.
+
+Before repair, upgrade or removal, save your project and close AE and any AI clients using this installation. If setup is interrupted or files are in use, close those apps and rerun the same installer in the original directory. To import older data, open **导入旧版数据** (Import legacy data) from the Start menu. Enter or drag in the old folder if prompted, review the preview and press Y to confirm.
+
+**Manual setup from source** requires Git, Node.js 20.9.0 or later (22 or 24 recommended), npm and After Effects (2025 or newer recommended). In AE, enable **Preferences → Scripting & Expressions → Allow Scripts to Write Files and Access Network**.
 
 You can render native shapes as single frames and contact sheets in the AE interface without FFmpeg. Audio decoding, MP4 previews and frame extraction via `aerender` require FFmpeg.
 
@@ -111,7 +115,7 @@ npm test                     # unit + MCP handshake + JSX lexical checks
 node scripts/aerender-frames-smoke.mjs <project.aep> <comp> 0 0.5   # aerender frame path, no AE GUI needed
 ```
 
-On Windows x64, maintainers can run `npm run build:win-runtime` to create a test ZIP in `tmp/windows-x64`. Extract it to check the bundled server, temporary snippet storage, SVG labels and an existing AE panel without a system Node.js, npm or Git installation. For panel installation and client configuration, follow the source setup instructions above.
+On Windows x64, maintainers can run `npm run build:win-runtime` to create a standalone test ZIP. To build the installer for internal testing from `main`, use Git, Node.js 24, npm and Inno Setup 6, then run `npm run build:win-installer` from the repository root. A fresh checkout builds dependencies from the lockfile.
 
 JSX changes hot-reload from the panel (**Reload JSX**) or via `ae_project(action="reload_jsx")`. Server changes need an MCP client restart. Architecture and release history (Chinese): [docs/ROADMAP.md](docs/ROADMAP.md).
 

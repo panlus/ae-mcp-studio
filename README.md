@@ -12,7 +12,7 @@
 >
 > ![contact sheet](docs/media/contact-sheet.jpg)
 
-**当前版本**　本页适用于 `main` 源码。版本号仍为 0.3.2，包含 [v0.3.2 发布后新增的部署与诊断功能](CHANGELOG.md)。
+**版本范围**　`main` 仍显示 0.3.2，Windows x64 安装程序和面板接入、更新提醒均为[主分支未发布功能](CHANGELOG.md#unreleased)。`v0.3.2` 原标签没有自动提醒，首次升级需手动查看更新。
 
 Windows 11 上的 AE 2027（`27.0x78`）已实测属性寻址、关键帧、面板权限提示和联系表。AE 2024（`24.2.1`）有项目试用记录。macOS 脚本尚待真机验证。
 
@@ -46,7 +46,9 @@ Windows 11 上的 AE 2027（`27.0x78`）已实测属性寻址、关键帧、面�
 
 > **希望由 AI 协助安装？** 打开[部署与更新指南](docs/AGENT-SETUP.md)，按系统复制提示词给能执行本机命令、支持本地 MCP 的 AI 助手。
 
-**手动安装**　准备 Git、Node.js 20.9.0 或以上版本（推荐 22 或 24）、npm 和 After Effects（推荐 2025 或更高版本）。在 AE 的「首选项 → 脚本和表达式」中勾选「允许脚本写入文件和访问网络」（`Allow Scripts to Write Files and Access Network`）。
+**Windows x64 独立版 · 内部验证**　独立版内置 Node.js，可先安装，稍后再接入客户端。安装完成页和 AE 面板均可「复制 AI 接入指令」或「复制 MCP 配置」。点击面板版本号可检查更新，按安装来源查看[更新指引](docs/GUIDE.zh-CN.md#15-更新与卸载)。下载后请自行运行安装包。
+
+**手动安装源码**　准备 Git、Node.js 20.9.0 或以上版本（推荐 22 或 24）、npm 和 After Effects（推荐 2025 或更高版本）。在 AE 的「首选项 → 脚本和表达式」中勾选「允许脚本写入文件和访问网络」（`Allow Scripts to Write Files and Access Network`）。
 
 在 AE 界面中为原生图形输出单帧或联系表无需 FFmpeg。音频解码、MP4 预览和 `aerender` 后台抽帧需要 FFmpeg。
 
@@ -112,7 +114,7 @@ npm test                     # 单元测试 + MCP 握手 + JSX 词法检查
 node scripts/aerender-frames-smoke.mjs <project.aep> <comp> 0 0.5   # 不开 AE 界面测试 aerender 出帧通路
 ```
 
-Windows x64 维护者可[构建独立运行验证包](docs/ROADMAP.md#5-版本沿革与验证范围)。解压后可检测服务、临时片段读写、文字预览和已打开的 AE 面板，无需系统安装 Node.js、npm 或 Git。正式安装和客户端配置仍依照上方的源码部署步骤。
+Windows x64 维护者可用 `npm run build:win-runtime` 构建独立运行验证包。构建内部验证版安装程序需 Inno Setup 6，运行 `npm run build:win-installer`。详见[构建说明](docs/ROADMAP.md#5-版本沿革与验证范围)。
 
 修改 JSX 后可在面板点击 **Reload JSX** 或调用 `ae_project(action="reload_jsx")` 热重载。修改服务端代码后需重启 MCP 客户端连接。架构与版本沿革（中文）：[docs/ROADMAP.md](docs/ROADMAP.md)。
 

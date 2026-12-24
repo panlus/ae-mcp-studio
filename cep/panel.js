@@ -84,11 +84,21 @@
       kv_jsx: "JSX Modules",
       kv_queue: "Queue",
       kv_dialog: "Dialog Mode",
-      opt_notify: "notify (report & pause)",
-      opt_whitelist: "whitelist (auto-dismiss safe)",
+      opt_notify: "Report and pause",
+      opt_whitelist: "Dismiss safe dialogs",
       btn_reload: "Reload JSX",
       btn_reset: "Reset Queue",
-      btn_copy_info: "Copy Bridge Info",
+      btn_copy_info: "Copy AI setup prompt",
+      btn_config: "Copy MCP config",
+      btn_copied_prompt: "✓ Prompt copied",
+      btn_copied_json: "✓ JSON copied",
+      json_hint: "JSON config fits mcpServers clients; copy the AI setup prompt for other formats.",
+      advanced: "Advanced diagnostics",
+      check_update: "Check for updates",
+      update_details: "Release notes",
+      update_later: "Remind me later",
+      update_skip: "Skip this version",
+      close: "Close",
       btn_clear_log: "Clear Log",
       log_title: "Execution Log",
       lib_search_ph: "Search expressions / JSX...",
@@ -171,11 +181,21 @@
       kv_jsx: "JSX 模块",
       kv_queue: "执行队列",
       kv_dialog: "弹窗策略",
-      opt_notify: "notify（上报并暂停）",
-      opt_whitelist: "whitelist（安全自动关闭）",
+      opt_notify: "上报并暂停",
+      opt_whitelist: "仅关闭白名单弹窗",
       btn_reload: "重载 JSX",
       btn_reset: "重置队列",
-      btn_copy_info: "复制桥接信息",
+      btn_copy_info: "复制 AI 接入指令",
+      btn_config: "复制 MCP 配置",
+      btn_copied_prompt: "✓ 已复制指令",
+      btn_copied_json: "✓ 已复制 JSON",
+      json_hint: "JSON 配置适用于 mcpServers 客户端；其他格式请复制 AI 接入指令。",
+      advanced: "高级诊断",
+      check_update: "检查更新",
+      update_details: "查看详情",
+      update_later: "稍后提醒",
+      update_skip: "跳过此版本",
+      close: "关闭",
       btn_clear_log: "清空日志",
       log_title: "执行日志",
       lib_search_ph: "搜索表达式 / JSX 脚本...",
@@ -436,6 +456,9 @@
     if ($("dialogPolicy")) {
       $("dialogPolicy").value = dialogPolicy;
     }
+    try {
+      window.dispatchEvent(new CustomEvent("aemcp:status"));
+    } catch (_) {}
   }
 
   function writeBridgeFile() {
@@ -910,22 +933,6 @@
       if (activeCall && activeCall.timedOut) releaseActiveCall();
       addLog("Queue manually reset from panel", "warn");
       updateUI();
-    });
-    $("btnCopy").addEventListener("click", function () {
-      var info = JSON.stringify({
-        endpoint: activePort ? ("http://127.0.0.1:" + activePort) : null,
-        bridgeFile: BRIDGE_FILE,
-        token: token
-      }, null, 2);
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(info).then(function () {
-          addLog("Bridge info copied to clipboard", "ok");
-        }).catch(function () {
-          addLog("Bridge file: " + BRIDGE_FILE, "info");
-        });
-      } else {
-        addLog("Bridge file: " + BRIDGE_FILE, "info");
-      }
     });
     $("btnClear").addEventListener("click", function () {
       logBuffer = [];

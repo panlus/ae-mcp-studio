@@ -27,8 +27,15 @@ function paths(env = process.env, platform = process.platform) {
   };
 }
 
+function useEn(options) {
+  if (options && options.lang) return options.lang === "en";
+  return /^en\b/i.test(String(process.env.AE_STUDIO_LANG || ""));
+}
+const msg = (en, zhText, enText) => (en ? enText : zhText);
+
 // Never turn an explicit lookup or deletion into a lossy slug (expr-镜头 vs expr).
-function snippetId(raw, fromName = false, prefix = "") {
+function snippetId(raw, fromName = false, prefix = "", options = {}) {
+  const en = useEn(options);
   let id = String(raw || "").trim().normalize("NFC").toLowerCase();
   if (fromName) {
     const body = id.replace(/[^\p{L}\p{M}\p{N}._-]+/gu, "-").replace(/^[-.]+|[-.]+$/g, "");
@@ -38,7 +45,9 @@ function snippetId(raw, fromName = false, prefix = "") {
   if (!id || id.length > 180 || !/^[\p{L}\p{M}\p{N}._-]+$/u.test(id) || /[.]$/.test(id) ||
       /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/.test(id) ||
       /^asset-(?:roots|index)(?:\.json)?$/.test(id)) {
-    throw new Error("片段 ID 无效或已保留，请改用文字、数字、短横线或下划线。Invalid or reserved snippet ID: " + id);
+    throw new Error(msg(en,
+      "片段 ID 无效或已保留，请改用文字、数字、短横线或下划线。Invalid or reserved snippet ID: " + id,
+      "Invalid or reserved snippet ID. Use letters, digits, hyphens, or underscores: " + id));
   }
   return id;
 }
@@ -48,7 +57,8 @@ function readRecord(file) {
   return JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
 }
 
-function readSnippet(file, legacy = false) {
+function readSnippet(file, legacy = false, options = {}) {
+  const en = useEn(options);
   const item = readRecord(file);
   const id = item && typeof item.id === "string" ? item.id.normalize("NFC") : "";
   let name = path.basename(file).normalize("NFC");
@@ -56,16 +66,21 @@ function readSnippet(file, legacy = false) {
   if (!id || name !== id + ".json" || !["jsx", "expression"].includes(item.kind) ||
       typeof item.code !== "string" || !item.code.trim() ||
       (item.tags !== undefined && !Array.isArray(item.tags))) {
-    throw new Error("片段内容或文件名不匹配，原件已保留。Check snippet: " + file);
+    throw new Error(msg(en,
+      "片段内容或文件名不匹配，原件已保留。Check snippet: " + file,
+      "Snippet content or filename mismatch; original preserved. Check snippet: " + file));
   }
   // Earlier builds allowed trailing dots in an ID, before the .json suffix.
   const key = legacy ? id.replace(/\.+$/, "") : id;
-  if (snippetId(key) !== key) throw new Error("请检查片段 ID：" + id);
+  if (snippetId(key, false, "", options) !== key) {
+    throw new Error(msg(en, "请检查片段 ID：" + id, "Invalid snippet ID; original preserved: " + id));
+  }
   item.id = key;
   return item;
 }
 
-function readRoots(file) {
+function readRoots(file, options = {}) {
+  const en = useEn(options);
   const value = readRecord(file);
   if (value && typeof value === "object" && !Array.isArray(value)) {
     if (Array.isArray(value.added) && value.removed === undefined) value.removed = [];
@@ -74,7 +89,9 @@ function readRoots(file) {
   const isPath = p => typeof p === "string" && path.isAbsolute(p);
   if (!value || !Array.isArray(value.added) || !Array.isArray(value.removed) ||
       !value.added.every(entry => entry && isPath(entry.path)) || !value.removed.every(isPath)) {
-    throw new Error("素材来源格式错误，未覆盖原文件。Check asset roots: " + file);
+    throw new Error(msg(en,
+      "素材来源格式错误，未覆盖原文件。Check asset roots: " + file,
+      "Invalid asset roots format; original file untouched. Check asset roots: " + file));
   }
   return value;
 }
@@ -110,24 +127,29 @@ function writeRecord(file, value, exclusive = false) {
   }
 }
 
-function saveSnippet(dir, record, createOnly = false) {
-  const id = snippetId(record.id);
+function saveSnippet(dir, record, createOnly = false, options = {}) {
+  const en = useEn(options);
+  const id = snippetId(record.id, false, "", options);
   if (record.id !== id || !["jsx", "expression"].includes(record.kind) || typeof record.code !== "string" || !record.code.trim()) {
     throw new Error("Invalid snippet record: " + id);
   }
   const file = path.join(dir, id + ".json");
   const exists = fs.existsSync(file);
   if (exists) {
-    readSnippet(file);
-    if (createOnly) throw new Error("同名片段已存在，请更换名称。Snippet already exists: " + id);
+    readSnippet(file, false, options);
+    if (createOnly) {
+      throw new Error(msg(en,
+        "同名片段已存在，请更换名称。Snippet already exists: " + id,
+        "Snippet already exists; choose a different name: " + id));
+    }
   }
   writeRecord(file, record, !exists);
   return file;
 }
 
-function removeSnippet(dir, raw) {
-  const file = path.join(dir, snippetId(raw) + ".json");
-  readSnippet(file);
+function removeSnippet(dir, raw, options = {}) {
+  const file = path.join(dir, snippetId(raw, false, "", options) + ".json");
+  readSnippet(file, false, options);
   fs.unlinkSync(file);
 }
 
@@ -137,14 +159,17 @@ function bundledDir(cepRoot) {
 }
 
 // Migration is optional. A damaged old file must never disable the current profile.
-function prepare(cepRoot, dest) {
+function prepare(cepRoot, dest, options = {}) {
+  const en = useEn(options);
   delete dest.migrationWarning;
   try {
     const old = require("./legacy.cjs");
-    const legacy = old.userDirectory(cepRoot);
-    if (fs.existsSync(legacy)) old.migrate(legacy, dest, true);
+    const legacy = old.userDirectory(cepRoot, undefined, options);
+    if (fs.existsSync(legacy)) old.migrate(legacy, dest, true, options);
   } catch (error) {
-    dest.migrationWarning = "旧数据导入未完成，当前个人库仍可用。请核对旧目录后重新导入或重启面板和服务。" + error.message;
+    dest.migrationWarning = msg(en,
+      "旧数据导入未完成，当前个人库仍可用。请核对旧目录后重新导入或重启面板和服务。" + error.message,
+      "Legacy data import did not finish; your current library is still usable. Check the legacy directory and re-import or restart the panel and server. " + error.message);
   }
   return dest;
 }

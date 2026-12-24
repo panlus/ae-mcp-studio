@@ -4,6 +4,12 @@
 
 The main branch still reports `0.3.2`. The changes below apply to source checkouts updated after the `v0.3.2` tag.
 
+### Windows installer, MCP setup and panel updates · 2026-12-25
+
+- `npm run build:win-installer` builds a bilingual, per-user Windows x64 installer for internal testing. It bundles Node.js and supports in-place repair, upgrades, legacy data import and uninstall.
+- Copy an AI setup prompt or MCP configuration from the installer or AE panel. Both use the actual installation paths and leave client settings unchanged.
+- The panel checks stable GitHub releases and offers update steps for standalone, Git and source ZIP installations. Users run downloaded installers themselves. The original `v0.3.2` tag has no update notices.
+
 ### Windows x64 runtime and personal data · 2026-12-24
 
 - `npm run build:win-runtime` creates a Windows x64 test ZIP with Node.js, sharp and libvips. Source installations require Node.js 20.9.0 or later.

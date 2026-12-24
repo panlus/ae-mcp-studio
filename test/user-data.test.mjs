@@ -1,4 +1,5 @@
-import { repoRoot, tempRoot } from "./support/isolation.mjs";
+import { repoRoot, tempRoot, permitNode } from "./support/isolation.mjs";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -286,4 +287,80 @@ test("a busy Windows rename is retried, and a persistent error leaves the previo
   } finally { fs.renameSync = rename; }
   assert.deepEqual(JSON.parse(fs.readFileSync(dest.roots, "utf8")), { removed: [] });
   assert.deepEqual(fs.readdirSync(path.dirname(dest.roots)), ["asset-roots.json"]);
+});
+
+test("migration CLI --en reports pure English errors for mismatched snippet IDs and invalid asset paths while keeping originals intact", async () => {
+  const { dir, old, dest } = fixture();
+  const put = (rel, value) => {
+    const file = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, value);
+  };
+  put("cep/CSXS/manifest.xml", '<ExtensionManifest ExtensionBundleId="com.aemcp.studio" ExtensionBundleVersion="0.3.2">');
+  put("cep/index.html", '<script src="./panel.js"></script>');
+  put("cep/panel.js", "window.__adobe_cep__.getSystemPath('extension')");
+  put("server/index.mjs", "");
+  put("package.json", JSON.stringify({ name: "ae-mcp-studio", version: "0.3.2" }));
+
+  // 1. Mismatched snippet ID vs filename
+  const badSnippetFile = path.join(old, "wrong-name.json");
+  data.writeRecord(badSnippetFile, record("other-id", "value + 1"));
+  // 2. Illegal non-absolute asset root path
+  const badRootsFile = path.join(old, "asset-roots.json");
+  data.writeRecord(badRootsFile, { added: [{ label: "Relative", path: "relative/assets" }], removed: [] });
+  // 3. One valid snippet that must also stay untouched because conflict aborts the whole batch
+  data.saveSnippet(old, record("expr-valid", "time * 5"));
+
+  const beforeFiles = fs.readdirSync(old).sort();
+  const beforeBytes = beforeFiles.map(f => fs.readFileSync(path.join(old, f)));
+
+  const env = {
+    ...process.env,
+    APPDATA: path.join(dir, "Roaming"),
+    LOCALAPPDATA: path.join(dir, "Local")
+  };
+  delete env.AE_STUDIO_LANG;
+
+  const runCli = args => new Promise((resolve, reject) => {
+    permitNode(args);
+    const child = spawn(process.execPath, args, { env, windowsHide: true });
+    let stdout = "", stderr = "";
+    child.stdout.on("data", chunk => { stdout += chunk; });
+    child.stderr.on("data", chunk => { stderr += chunk; });
+    child.on("error", reject);
+    child.on("close", code => resolve({ code, stdout, stderr }));
+  });
+
+  const stripDir = text => String(text).split(dir).join("<LEGACY_DIR>");
+
+  // Run real migration CLI with --en (text output)
+  const textRun = await runCli([path.join(repoRoot, "scripts", "migrate-user-data.mjs"), "--en", dir]);
+  assert.equal(textRun.code, 2);
+  const combined = textRun.stdout + "\n" + textRun.stderr;
+  assert.doesNotMatch(stripDir(combined), /[\u4e00-\u9fff]/, "CLI --en output leaked Chinese: " + combined);
+  assert.match(combined, /Snippet content or filename mismatch/i);
+  assert.match(combined, /Invalid asset roots format/i);
+
+  // Run real migration CLI with --en --json
+  const jsonRun = await runCli([path.join(repoRoot, "scripts", "migrate-user-data.mjs"), "--en", "--json", dir]);
+  assert.equal(jsonRun.code, 2);
+  const parsed = JSON.parse(jsonRun.stdout);
+  assert.equal(parsed.state, "conflict");
+  assert.equal(parsed.conflicts.length, 2);
+  for (const c of parsed.conflicts) {
+    assert.doesNotMatch(stripDir(c.reason), /[\u4e00-\u9fff]/, "JSON conflict reason leaked Chinese: " + c.reason);
+  }
+
+  // Verify originals are byte-for-byte intact and nothing was written to destination
+  const afterFiles = fs.readdirSync(old).sort();
+  assert.deepEqual(afterFiles, beforeFiles);
+  assert.deepEqual(afterFiles.map(f => fs.readFileSync(path.join(old, f))), beforeBytes);
+  assert.equal(fs.existsSync(dest.snippets), false);
+  assert.equal(fs.existsSync(dest.roots), false);
+
+  // Verify data.prepare(..., { lang: "en" }) also emits pure English migrationWarning
+  const profile = data.prepare(path.join(dir, "cep"), { ...dest }, { lang: "en" });
+  assert.ok(profile.migrationWarning);
+  assert.doesNotMatch(stripDir(profile.migrationWarning), /[\u4e00-\u9fff]/);
+  assert.match(profile.migrationWarning, /Migration aborted; originals untouched/i);
 });

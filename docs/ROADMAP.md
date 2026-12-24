@@ -2,7 +2,7 @@
 
 **当前 `main` 提供 26 个 MCP 工具，支持在 After Effects 中读取工程、编辑原生图层和关键帧、输出预览。** 面板使用 AE 自带的 CEP 接口，客户端通过本地 Node.js 进程调用工具。Windows 有真机记录，macOS 安装与创作流程仍待真机验证。
 
-本文按 2026-12-24 的源码整理。主分支与 `v0.3.2` 标签都显示 `0.3.2`。2026-12-08 合入的原生 CEP 接入、双语面板、增量更新和诊断改进只在后续源码中提供。核查安装差异时，请同时记录版本号和 Git 提交。
+本文按 2026-12-25 的源码整理。主分支与 `v0.3.2` 标签都显示 `0.3.2`。2026-12-08 合入的原生 CEP 接入、双语面板、增量更新和诊断改进只在后续源码中提供。Windows x64 安装程序、面板接入指令和更新提醒已合入主分支，尚未发布。核查安装差异时，请同时记录版本号和 Git 提交。
 
 [安装与更新](AGENT-SETUP.md) · [中文使用指南](GUIDE.zh-CN.md) · [属性路径](PROPERTY-PATHS.md) · [版本变更](../CHANGELOG.md)
 
@@ -39,6 +39,8 @@ flowchart TD
 | `library/bundled/`、`cep/user-data.cjs` | 内置片段随程序分发。面板与服务端共用[个人目录](GUIDE.zh-CN.md#16-个人片段与素材来源)，索引存放在缓存目录。 |
 | `cep/legacy.cjs`、`scripts/migrate-user-data.mjs` | 识别旧版面板，检查并导入旧版 `library/user/`。 |
 | `scripts/build-win-runtime.mjs`、`scripts/verify-win-runtime.mjs` | 构建与检测 Windows x64 独立运行验证包。 |
+| `scripts/build-win-installer.mjs`、`scripts/installer/` | Windows x64 内部验证版构建、安装向导和按需维护。 |
+| `cep/connection.cjs`、`cep/updates.cjs`、`cep/studio-actions.js` | 接入配置生成、正式发行版检查和面板交互。安装完成页与面板共用接入模块。 |
 | `skills/ae-mcp-studio/` | [制作手册](../skills/ae-mcp-studio/SKILL.md)与按需阅读的合成、脚本和插件经验。 |
 
 ### 宿主加载的 9 个模块
@@ -103,6 +105,8 @@ flowchart TD
 Red Giant Universe 曾在部分环境中导致界面挂起。默认名单可通过用户目录下 `ae-mcp-studio/config.json` 的 `guiHazardPatterns` 调整。后台抽帧默认对至多 3 帧逐帧发起渲染，更多帧按区间渲染再按解码帧序号提取。选择临时旁路时，工具在输出后尝试恢复效果开关，应检查恢复结果。
 
 ## 5. 版本沿革与验证范围
+
+**Windows x64 安装程序 · 内部验证**　维护者准备 Git、Node.js 24、npm 和官方 Inno Setup 6，在仓库根目录运行 `npm run build:win-installer`。编译器不在默认目录时，用 `ISCC` 指定 `ISCC.exe` 的完整路径。构建从当前源码打包，复用已核验的运行时和依赖。没有缓存包时自动调用下方的构建脚本，按锁文件准备依赖。输出 `AE-MCP-Studio-<version>-win-x64.exe` 和 `build.json`。
 
 **Windows x64 独立运行验证包**　维护者在 Windows x64 使用 Node.js 24 和 npm，运行 `npm run build:win-runtime -- "D:/builds/AE Studio 验证 01"`。选择新的输出目录。构建会按锁文件安装生产依赖，必要时下载 Node.js，并校验可执行文件和许可文件。可将 `AE_STUDIO_NODE_LICENSE` 指向本地缓存的对应版本 LICENSE，仍会校验 SHA-256。打包前验证 sharp 和 libvips 的实际加载位置、PNG 编解码、MCP 握手、工具与内置片段清单，并通过服务端实测临时个人片段读写和 SVG 文字预览。
 

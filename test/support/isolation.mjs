@@ -20,6 +20,7 @@ export const tempRoot = original.mkdtempSync(path.join(parent, "wp00-"));
 const denied = [];
 const ports = new Set();
 const nodeCommands = new Set();
+const nodeCopies = new Map();
 export const ioCounts = { reads: 0, writes: 0, connections: 0, children: 0, expectedDenials: 0 };
 const inside = (p, root) => p === root || p.startsWith(root + path.sep);
 function reject(kind) {
@@ -90,13 +91,25 @@ globalThis.fetch = (input, init) => {
 for (const name of ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"]) {
   const fn = childProcess[name];
   childProcess[name] = function (command, args, ...rest) {
-    if (name !== "spawn" || command !== process.execPath || !nodeCommands.has(JSON.stringify(args))) reject("unapproved child process");
+    if (name !== "spawn") reject("unapproved child process");
+    if (command === process.execPath) {
+      if (!nodeCommands.has(JSON.stringify(args))) reject("unapproved child process");
+    } else {
+      if (!nodeCopies.has(command) || nodeCopies.get(command) !== JSON.stringify(args)) reject("unapproved child process");
+      checked(command,true);
+      if (!fs.readFileSync(command).equals(fs.readFileSync(process.execPath))) reject("unexpected Node binary");
+      nodeCopies.delete(command);
+    }
     ioCounts.children++;
     return fn.call(this, command, args, ...rest);
   };
 }
 syncBuiltinESMExports();
 export function permitNode(args) { nodeCommands.add(JSON.stringify(args)); }
+export function permitNodeCopy(file,args) {
+  checked(file,true);
+  nodeCopies.set(file,JSON.stringify(args));
+}
 export function expectDenied(fn) {
   const before = denied.length;
   assert.throws(fn, /WP00_ISOLATION_DENIED/);
