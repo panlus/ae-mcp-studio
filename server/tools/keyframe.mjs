@@ -12,7 +12,7 @@ export function registerKeyframeTool(server, bridge) {
     "ae_keyframe",
     {
       description:
-        "Author clean, editable keyframes with Flow-style Cubic-Bezier ([x1,y1,x2,y2] or preset) -> AE speed/influence conversion. Actions: get, set, ease, edit, tangent, copy, offset, reverse, scale_timing, clear.",
+        "Author clean, editable keyframes with Flow-style Cubic-Bezier ([x1,y1,x2,y2] or preset) -> AE speed/influence conversion. Actions: get, set, ease, edit, tangent, copy, offset, reverse, scale_timing, clear. For separated position, get returns axes.x/y (and z in 3D) with independent numKeys and keys, never merged keys. Static axes include currentValue. Check partial and per-axis error before use. Query xPosition, yPosition or zPosition directly for one axis.",
       inputSchema: {
         action: z.enum(["get", "set", "ease", "edit", "tangent", "copy", "offset", "reverse", "scale_timing", "clear"]),
         comp: ref.optional(),

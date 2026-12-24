@@ -745,7 +745,7 @@ AEMCP_STUDIO.registerOp("property_separate", function (args) {
 
 /* ---------------- Keyframe Operations ---------------- */
 
-AEMCP_STUDIO.serializeKey = function (prop, k) {
+AEMCP_STUDIO.serializeKey = function (prop, k, independentEase) {
     var rec = {
         keyIndex: k,
         time: prop.keyTime(k),
@@ -753,17 +753,17 @@ AEMCP_STUDIO.serializeKey = function (prop, k) {
         inInterpolation: AEMCP_STUDIO.interpName(prop.keyInInterpolationType(k)),
         outInterpolation: AEMCP_STUDIO.interpName(prop.keyOutInterpolationType(k))
     };
-    try {
-        var ins = prop.keyInTemporalEase(k);
-        var outs = prop.keyOutTemporalEase(k);
-        var inList = [];
-        var outList = [];
-        var i;
-        for (i = 0; i < ins.length; i++) inList.push({ speed: ins[i].speed, influence: ins[i].influence });
-        for (i = 0; i < outs.length; i++) outList.push({ speed: outs[i].speed, influence: outs[i].influence });
-        rec.inEase = inList;
-        rec.outEase = outList;
-    } catch (eEase) {}
+    function easeList(ease) {
+        var list = [], i;
+        for (i = 0; i < ease.length; i++) list.push({ speed: ease[i].speed, influence: ease[i].influence });
+        return list;
+    }
+    // Keep the legacy all-or-nothing pair except for independent axis reads.
+    try { rec.inEase = easeList(prop.keyInTemporalEase(k)); } catch (eIn) {}
+    if (independentEase || rec.inEase) {
+        try { rec.outEase = easeList(prop.keyOutTemporalEase(k)); }
+        catch (eOut) { if (!independentEase) delete rec.inEase; }
+    }
     return rec;
 };
 
@@ -771,17 +771,66 @@ AEMCP_STUDIO.registerOp("keyframe_get", function (args) {
     var comp = AEMCP_STUDIO.findComp(args ? args.comp : null);
     var lyr = AEMCP_STUDIO.findLayer(comp, args.layer);
     var prop = AEMCP_STUDIO.resolveProperty(lyr, args.property);
-    var keys = [];
-    var k;
-    for (k = 1; k <= prop.numKeys; k++) {
-        keys.push(AEMCP_STUDIO.serializeKey(prop, k));
+
+    function readKeys(p, axis) {
+        var count = p.numKeys, k;
+        var result = { property: p.name, matchName: p.matchName, numKeys: count, keys: [] };
+        if (axis && (!AEMCP_STUDIO.validNumber(count) || count < 0 || count !== Math.floor(count))) {
+            throw new Error("Invalid key count");
+        }
+        for (k = 1; k <= count; k++) {
+            var key = AEMCP_STUDIO.serializeKey(p, k, !!axis);
+            if (axis && (!AEMCP_STUDIO.validNumber(key.time) || !AEMCP_STUDIO.validNumber(key.value))) {
+                throw new Error("Invalid time or value at key " + k);
+            }
+            result.keys.push(key);
+        }
+        if (axis && count === 0) {
+            result.currentValue = p.value;
+            if (!AEMCP_STUDIO.validNumber(result.currentValue)) {
+                throw new Error("Invalid current value");
+            }
+        }
+        return result;
     }
-    return {
-        property: prop.name,
-        matchName: prop.matchName,
-        numKeys: prop.numKeys,
-        keys: keys
-    };
+
+    // A separated leader has no shared timeline. Keep each follower's native times.
+    var names = ["x", "y", "z"], i, axis, follower;
+    if (prop.matchName === "ADBE Position" && prop.dimensionsSeparated) {
+        // Even a 2D AVLayer can report ThreeD_SPATIAL. Cameras and lights lack the AV switch.
+        var dims;
+        if (typeof lyr.threeDLayer === "boolean") dims = lyr.threeDLayer ? 3 : 2;
+        else {
+            var type = AEMCP_STUDIO.propValueTypeName(prop.propertyValueType);
+            if (type === "TwoD_SPATIAL" || type === "TwoD") dims = 2;
+            else if (type === "ThreeD_SPATIAL" || type === "ThreeD") dims = 3;
+            else throw new Error("Cannot determine separated Position dimensions: " + type);
+        }
+        var result = { property: prop.name, matchName: prop.matchName, dimensionsSeparated: true, axes: {} };
+        for (i = 0; i < dims; i++) {
+            axis = names[i];
+            try {
+                follower = prop.getSeparationFollower(i);
+                if (!follower || follower.matchName !== "ADBE Position_" + i) {
+                    throw new Error("Missing or unexpected separation follower");
+                }
+                result.axes[axis] = readKeys(follower, axis);
+            } catch (err) {
+                result.partial = true;
+                result.axes[axis] = { error: "Cannot read " + axis + "Position: " + String(err) };
+            }
+        }
+        return result;
+    }
+    var match = /^ADBE Position_([012])$/.exec(prop.matchName);
+    if (!match) return readKeys(prop, null);
+    axis = names[Number(match[1])];
+    if (axis === "z" && lyr.threeDLayer === false) throw new Error("No zPosition on a 2D layer");
+    try {
+        return readKeys(prop, axis);
+    } catch (axisError) {
+        throw new Error("Cannot read " + axis + "Position: " + String(axisError));
+    }
 }, true);
 
 AEMCP_STUDIO.applyEasePairBetweenKeys = function (prop, kStart, kEnd, bezierSpec) {
